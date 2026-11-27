@@ -6,7 +6,8 @@ import type { ApplyGuideEvent } from '../lib/apply-guide-native';
 const mocks = vi.hoisted(() => ({
     panel: vi.fn(() => null), defaults: vi.fn(), load: vi.fn(), save: vi.fn(), select: vi.fn(), start: vi.fn(),
     reload: vi.fn(), stop: vi.fn(), logout: vi.fn(), openLogs: vi.fn(), external: vi.fn(),
-    open: vi.fn(), close: vi.fn(), apiPage: vi.fn(), signPage: vi.fn(), focus: vi.fn(), clearSite: vi.fn(), saveEnv: vi.fn(),
+    open: vi.fn(), close: vi.fn(), apiPage: vi.fn(), signPage: vi.fn(), focus: vi.fn(), clearSite: vi.fn(), saveEnv: vi.fn(), card: vi.fn(),
+    saveCa: vi.fn(), importEnvironment: vi.fn(), caTarget: vi.fn(),
     handler: null as ((event: ApplyGuideEvent) => void) | null,
 }));
 vi.mock('../lib/spawn-keys', () => ({ clearStoredSpawnKeyHash: vi.fn() }));
@@ -18,13 +19,13 @@ vi.mock('../lib/tauri', async () => ({
     serverStop: mocks.stop, logoutCredentialProfile: mocks.logout, openServerLogFolder: mocks.openLogs, openExternalUrl: mocks.external,
 }));
 vi.mock('../lib/apply-guide-native', () => ({
-    openApplyWindow: mocks.open, closeApplyWindow: mocks.close, clearApplySiteData: mocks.clearSite, setApplySaveEnv: mocks.saveEnv, showApplyApiPage: mocks.apiPage, showApplySignPage: mocks.signPage, focusApplyTarget: mocks.focus,
+    openApplyWindow: mocks.open, closeApplyWindow: mocks.close, clearApplySiteData: mocks.clearSite, setApplySaveEnv: mocks.saveEnv, setApplySaveCa: mocks.saveCa, setApplyImportEnvironment: mocks.importEnvironment, setApplyCaTarget: mocks.caTarget, showApplyApiPage: mocks.apiPage, showApplySignPage: mocks.signPage, focusApplyTarget: mocks.focus, setApplyGuideCard: mocks.card,
     listenApplyGuide: async (handler: (event: ApplyGuideEvent) => void) => { mocks.handler = handler; return () => { mocks.handler = null; }; },
 }));
 import { EMPTY_DESKTOP_SETTINGS, type DesktopSettings } from '../lib/desktop-credentials';
 import { OnboardingSetup } from './onboarding-setup';
 import { CredentialProfiles } from './credential-profiles';
-import { ApplyGuide } from './apply-guide';
+import { ApplyGuide, followSiteStep, pageNavStep } from './apply-guide';
 import { AssistantFab } from './assistant-fab';
 
 let view: ReactTestRenderer | undefined;
@@ -469,9 +470,9 @@ describe('signing the API agreements', () => {
         await emit({ kind: 'step', step: 'sign-h', sign: 'unknown' });
         expect(json()).toContain('已簽署');
         expect(rows()).toHaveLength(2);
-        // 已簽署的市場仍可再打開簽署頁查看
+        // 已簽署的市場仍可再打開簽署頁查看；官網回到 API 管理列表時導覽仍停在簽署
         await emit({ kind: 'step', step: 'list' });
-        await act(async () => button('上一步')!.props.onClick());
+        expect(json()).toContain('簽署 API 約定書');
         expect(byLabel('打開美股（複委託）簽署頁')).toBeDefined();
         expect(byLabel('打開證券（台股）簽署頁')).toBeDefined();
     });
@@ -500,8 +501,11 @@ describe('signing the API agreements', () => {
         await mount();
         await act(async () => button('開始申請')!.props.onClick());
         expect(signStep().props['aria-label']).toBe('簽署，還沒開始');
-        // 跳過簽署直接到 API 管理：不擋，簽署不打勾也不是錯誤
+        // 登入後官網直接進 API 管理列表：導覽先停在簽署
         await emit({ kind: 'step', step: 'list' });
+        expect(json()).toContain('簽署 API 約定書');
+        // 跳過簽署直接到 API 管理：不擋，簽署不打勾也不是錯誤
+        await act(async () => button('下一步')!.props.onClick());
         expect(json()).toContain('按「新增 API Key」');
         expect(signStep().props['aria-label']).toBe('簽署，勾選的市場還沒全部確認已簽署');
         expect(button('下一步')!.props.disabled).toBe(false);
@@ -509,6 +513,7 @@ describe('signing the API agreements', () => {
         await emit({ kind: 'step', step: 'sign-s', sign: 'signed' });
         await emit({ kind: 'step', step: 'sign-f', sign: 'pending' });
         await emit({ kind: 'step', step: 'list' });
+        await act(async () => button('前往 API 管理頁申請金鑰')!.props.onClick());
         expect(signStep().props['aria-label']).toBe('簽署，勾選的市場還沒全部確認已簽署');
         await emit({ kind: 'step', step: 'sign-f', sign: 'signed' });
         expect(signStep().props['aria-label']).toBe('簽署，目前在這一步');
@@ -541,15 +546,64 @@ describe('signing the API agreements', () => {
         await act(async () => button('開始申請')!.props.onClick());
         await emit({ kind: 'step', step: 'sign-s', sign: 'signed' });
         await emit({ kind: 'step', step: 'list' });
+        await act(async () => button('下一步')!.props.onClick());
         const signStep = () => view!.root.findAllByProps({ 'aria-label': '申請進度' })[0]!.findAllByType('button')
             .find(b => String(b.props['aria-label']).startsWith('簽署，'))!;
         expect(signStep().props['aria-label']).toBe('簽署，已完成');
         await emit({ kind: 'step', step: 'login' });
         await emit({ kind: 'step', step: 'list' });
-        expect(signStep().props['aria-label']).toBe('簽署，勾選的市場還沒全部確認已簽署');
-        await act(async () => button('上一步')!.props.onClick());
+        // 重新登入後回到簽署步驟，先前讀到的狀態不沿用
+        expect(json()).toContain('簽署 API 約定書');
         expect(json()).not.toContain('已簽署');
         expect(json()).toContain('未確認');
+        await act(async () => button('下一步')!.props.onClick());
+        expect(signStep().props['aria-label']).toBe('簽署，勾選的市場還沒全部確認已簽署');
+    });
+
+    it('switches the site back to the API page before pointing at 新增 API Key from a signing page', async () => {
+        await mount();
+        await act(async () => button('開始申請')!.props.onClick());
+        await emit({ kind: 'step', step: 'sign-s', sign: 'unknown' });
+        await act(async () => button('前往 API 管理頁申請金鑰')!.props.onClick());
+        mocks.apiPage.mockClear(); mocks.focus.mockClear();
+        await act(async () => byLabel('在網頁上標示：按「新增 API Key」')!.props.onClick());
+        expect(mocks.apiPage).toHaveBeenCalledTimes(1);
+        expect(mocks.focus).not.toHaveBeenCalled();
+        await emit({ kind: 'step', step: 'list' });
+        expect(mocks.focus).toHaveBeenCalledWith('add-key');
+        // 已在 API 管理頁：直接標示，不再切頁
+        mocks.apiPage.mockClear(); mocks.focus.mockClear();
+        await act(async () => byLabel('在網頁上標示：按「新增 API Key」')!.props.onClick());
+        expect(mocks.apiPage).not.toHaveBeenCalled();
+        expect(mocks.focus).toHaveBeenCalledWith('add-key');
+    });
+
+    it('switches the site back to the API page when 下一步 leaves the signing step', async () => {
+        await mount();
+        await act(async () => button('開始申請')!.props.onClick());
+        await emit({ kind: 'step', step: 'sign-h', sign: 'unknown' });
+        mocks.apiPage.mockClear();
+        await act(async () => button('下一步')!.props.onClick());
+        expect(mocks.apiPage).toHaveBeenCalledTimes(1);
+        expect(json()).toContain('按「新增 API Key」');
+        // 官網已在 API 管理頁時不必再切
+        await act(async () => button('上一步')!.props.onClick());
+        await emit({ kind: 'step', step: 'list' });
+        mocks.apiPage.mockClear();
+        await act(async () => button('下一步')!.props.onClick());
+        expect(mocks.apiPage).not.toHaveBeenCalled();
+    });
+
+    it('drops a pending highlight when the site falls back to its login page', async () => {
+        await mount();
+        await act(async () => button('開始申請')!.props.onClick());
+        await emit({ kind: 'step', step: 'sign-f', sign: 'unknown' });
+        await act(async () => button('前往 API 管理頁申請金鑰')!.props.onClick());
+        mocks.focus.mockClear();
+        await act(async () => byLabel('在網頁上標示：按「新增 API Key」')!.props.onClick());
+        await emit({ kind: 'step', step: 'login' });
+        await emit({ kind: 'step', step: 'list' });
+        expect(mocks.focus).not.toHaveBeenCalled();
     });
 
     it('shows why the signing page could not open and lets the user press again', async () => {
@@ -632,5 +686,161 @@ describe('signing the API agreements', () => {
         expect(json()).toContain('你選的市場都已簽署');
         expect(rows()).toHaveLength(2);
         expect(byLabel('打開美股（複委託）簽署頁')).toBeUndefined();
+    });
+});
+
+describe('followSiteStep', () => {
+    it('stops at the signing step after login even though the site lands on the API list', () => {
+        expect(followSiteStep('login', 'list')).toBe('sign');
+        expect(followSiteStep('start', 'list')).toBe('sign');
+        expect(followSiteStep('sign', 'list')).toBe('sign');
+    });
+    it('follows the site once the user moved on from signing', () => {
+        expect(followSiteStep('list', 'list')).toBe('list');
+        expect(followSiteStep('sign', 'verify')).toBe('verify');
+        expect(followSiteStep('list', 'verify')).toBe('verify');
+        expect(followSiteStep('form', 'list')).toBe('list');
+        expect(followSiteStep('list', 'sign-h')).toBe('sign');
+        expect(followSiteStep('sign', 'login')).toBe('login');
+    });
+    it('keeps the finished page for list, login and signing pages', () => {
+        expect(followSiteStep('imported', 'list')).toBe('imported');
+        expect(followSiteStep('imported', 'login')).toBe('imported');
+        expect(followSiteStep('imported', 'sign-s')).toBe('imported');
+        expect(followSiteStep('imported', 'verify')).toBe('verify');
+    });
+});
+
+describe('the guide card on the page', () => {
+    const store = new Map<string, string>();
+    beforeEach(() => {
+        store.clear();
+        vi.stubGlobal('localStorage', {
+            getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+            removeItem: (k: string) => void store.delete(k),
+        });
+    });
+    const lastCard = () => mocks.card.mock.calls.at(-1)?.[0] as { title: string; progress: string; canPrev: boolean; canNext: boolean } | null | undefined;
+    const open = async () => { await mount(); await act(async () => button('開始申請')!.props.onClick()); };
+    const nav = (action: 'next' | 'prev' | 'hide') => emit({ kind: 'nav', action });
+
+    it('is sent once the window is open and follows the guide step', async () => {
+        await mount();
+        expect(mocks.card).not.toHaveBeenCalled();
+        await act(async () => button('開始申請')!.props.onClick());
+        expect(lastCard()).toMatchObject({ title: '登入永豐金證券網站', progress: '第 1 步，共 6 步：登入', canPrev: false, canNext: true });
+        await emit({ kind: 'step', step: 'verify' });
+        expect(lastCard()).toMatchObject({ title: '收驗證碼完成身份驗證', canPrev: true });
+        await emit({ kind: 'step', step: 'success' });
+        // 載入金鑰前「下載 .env」是最後一步
+        expect(lastCard()).toMatchObject({ canNext: false });
+        // 視窗關掉就不再送
+        await emit({ kind: 'closed' });
+        mocks.card.mockClear();
+        await act(async () => button('上一步')!.props.onClick());
+        expect(mocks.card).not.toHaveBeenCalled();
+    });
+
+    it('moves the guide on 上一步／下一步 from the page, within the same limits as the app buttons', async () => {
+        await open();
+        await nav('prev'); // 第一步沒有上一步
+        expect(json()).toContain('登入永豐金證券網站');
+        await nav('next');
+        expect(json()).toContain('簽署 API 約定書');
+        expect(lastCard()).toMatchObject({ title: '簽署 API 約定書' });
+        await nav('prev');
+        expect(json()).toContain('登入永豐金證券網站');
+        await emit({ kind: 'step', step: 'success' });
+        await nav('next'); // 還沒載入金鑰：不能跳到完成
+        expect(json()).toContain('按「下載 .env」交給 App');
+        expect(mocks.apiPage).not.toHaveBeenCalled();
+        expect(mocks.signPage).not.toHaveBeenCalled();
+        expect(mocks.focus).not.toHaveBeenCalled();
+    });
+
+    it('leaving a signing page with 下一步 on the page card also switches the site to the API page, like the app button', async () => {
+        await open();
+        await emit({ kind: 'step', step: 'sign-f', sign: 'unknown' });
+        mocks.apiPage.mockClear();
+        await nav('next');
+        expect(json()).toContain('按「新增 API Key」');
+        expect(mocks.apiPage).toHaveBeenCalledOnce();
+        expect(mocks.signPage).not.toHaveBeenCalled();
+        // 官網已在 API 管理頁時，卡片的上一步／下一步不動官網
+        await emit({ kind: 'step', step: 'list' });
+        mocks.apiPage.mockClear();
+        await nav('prev');
+        await nav('next');
+        await nav('next');
+        expect(mocks.apiPage).not.toHaveBeenCalled();
+    });
+
+    it('can be switched off in the guide header or from the page, and remembers it', async () => {
+        await open();
+        expect(lastCard()).not.toBeNull();
+        await act(async () => button('網頁說明')!.props.onClick());
+        expect(lastCard()).toBeNull();
+        expect(store.get('sjpro.applyGuide.pageCard')).toBe('0');
+        expect(button('網頁說明')!.props['aria-pressed']).toBe(false);
+        // 關掉時頁面上的按鈕（或假造的回報）不移動導覽
+        await nav('next');
+        expect(json()).toContain('登入永豐金證券網站');
+        await act(async () => button('網頁說明')!.props.onClick());
+        expect(lastCard()).toMatchObject({ title: '登入永豐金證券網站' });
+        expect(store.has('sjpro.applyGuide.pageCard')).toBe(false);
+        await nav('hide');
+        expect(lastCard()).toBeNull();
+        expect(store.get('sjpro.applyGuide.pageCard')).toBe('0');
+        // 重新開 App：記住關掉
+        await act(async () => view!.unmount()); view = undefined; mocks.card.mockClear();
+        await open();
+        expect(mocks.card).toHaveBeenLastCalledWith(null);
+        expect(button('網頁說明')!.props['aria-pressed']).toBe(false);
+    });
+
+    it('moves from the latest step when several page presses arrive before a redraw', async () => {
+        await open();
+        await act(async () => { mocks.handler!({ kind: 'nav', action: 'next' }); mocks.handler!({ kind: 'nav', action: 'next' }); });
+        expect(json()).toContain('按「新增 API Key」');
+        await emit({ kind: 'step', step: 'success' });
+        // 金鑰剛載入、同一批又來一個「上一步」：完成頁不被蓋掉
+        await act(async () => {
+            mocks.handler!({ kind: 'imported', profileId: 'p1', name: 'ShioajiPro', duplicate: false });
+            mocks.handler!({ kind: 'nav', action: 'prev' });
+        });
+        expect(json()).toContain('金鑰已載入');
+    });
+
+    it('adds up page and app presses that arrive in the same batch', async () => {
+        await open();
+        // 從登入：網頁「下一步」＋ App「下一步」＝前進兩步
+        await act(async () => { mocks.handler!({ kind: 'nav', action: 'next' }); button('下一步')!.props.onClick(); });
+        expect(json()).toContain('按「新增 API Key」');
+        // 網頁「下一步」＋ App「上一步」＝留在原地
+        await act(async () => { mocks.handler!({ kind: 'nav', action: 'next' }); button('上一步')!.props.onClick(); });
+        expect(json()).toContain('按「新增 API Key」');
+    });
+
+    it('ignores page presses that arrive after the card was closed in the same batch', async () => {
+        await open();
+        await act(async () => { mocks.handler!({ kind: 'nav', action: 'hide' }); mocks.handler!({ kind: 'nav', action: 'next' }); });
+        expect(json()).toContain('登入永豐金證券網站');
+        expect(lastCard()).toBeNull();
+    });
+
+    it('keeps the same limits as the app buttons', () => {
+        expect(pageNavStep('login', 'prev', false)).toBe('login');
+        expect(pageNavStep('login', 'next', false)).toBe('sign');
+        expect(pageNavStep('success', 'next', false)).toBe('success');
+        expect(pageNavStep('success', 'next', true)).toBe('imported');
+        expect(pageNavStep('imported', 'prev', true)).toBe('imported');
+        expect(pageNavStep('start', 'next', false)).toBe('start');
+        expect(pageNavStep('form', 'prev', false)).toBe('verify');
+    });
+
+    it('carries the app theme and text size', async () => {
+        await open();
+        // 預設：深色、標準字級
+        expect(lastCard()).toMatchObject({ theme: 'dark', large: false });
     });
 });
