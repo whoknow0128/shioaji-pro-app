@@ -62,6 +62,7 @@ export type BlockType =
     | 'company'
     | 'volprofile'
     | 'optchain'
+    | 'ivmonitor'
     | 'stockfutures'
     | 'warrants'
     | 'replay'
@@ -469,6 +470,14 @@ export const BLOCK_META: Record<
         pinnable: false,
         singleton: true,
         defaultSize: { w: 10, h: 14, minW: 8, minH: 8 },
+    },
+    ivmonitor: {
+        label: '價量＋IV 監控',
+        description: '台指期價量搭配臺指選 ATM IV 盤中變化與當沖狀態提示',
+        category: 'derivatives',
+        pinnable: false,
+        singleton: true,
+        defaultSize: { w: 10, h: 16, minW: 7, minH: 10 },
     },
     stockfutures: {
         label: '個股期選擇器',

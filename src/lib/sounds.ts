@@ -71,3 +71,15 @@ export function playAlert() {
 export function playError() {
     tone(180, 0, 0.22, 0.1, 'sawtooth');
 }
+
+// 偏多機會提示 — ascending chime
+export function playBullCue() {
+    tone(660, 0, 0.1, 0.12, 'sine');
+    tone(990, 0.09, 0.16, 0.13, 'sine');
+}
+
+// 偏空機會提示 — descending cue
+export function playBearCue() {
+    tone(587, 0, 0.11, 0.12, 'triangle');
+    tone(392, 0.1, 0.18, 0.13, 'triangle');
+}

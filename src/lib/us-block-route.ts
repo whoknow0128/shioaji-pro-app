@@ -12,7 +12,7 @@ import type { BlockType } from './workspace';
 
 export const US_UNSUPPORTED: ReadonlySet<BlockType> = new Set<BlockType>([
     'depthmap', 'volprofile', 'replay', 'chips', 'company',
-    'oddspread', 'stockfutures', 'warrants', 'optchain', 'combo', 'combolist',
+    'oddspread', 'stockfutures', 'warrants', 'optchain', 'ivmonitor', 'combo', 'combolist',
     'grid', 'conditional', 'backtest', 'chainmap', 'optpnl',
 ]);
 

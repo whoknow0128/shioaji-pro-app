@@ -15,6 +15,7 @@ import { ChipsCard } from './chips-card';
 import { CompanyPanel } from './company-panel';
 import { DepthLadder } from './depth-ladder';
 import { MarketPulsePanel, MarketSignalPanel } from './market-pulse-panel';
+import { IvMonitorPanel } from './iv-monitor-panel';
 import { OptionChain } from './option-chain';
 import { ScannerPanel } from './scanner-panel';
 import { SectorHeatmap } from './sector-heatmap';
@@ -44,6 +45,7 @@ const NO_CONTRACT_PREVIEWS: Partial<Record<BlockType, () => ReactElement>> = {
     pulse: () => <MarketPulsePanel />,
     signals: () => <MarketSignalPanel />,
     optchain: () => <OptionChain onPick={noop} />,
+    ivmonitor: () => <IvMonitorPanel onPick={noop} />,
 };
 
 const CONTRACT_PREVIEWS: Partial<

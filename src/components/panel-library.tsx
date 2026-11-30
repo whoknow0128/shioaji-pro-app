@@ -88,6 +88,7 @@ const PANEL_ICONS: Record<BlockType, LucideIcon> = {
     company: Building2,
     volprofile: BarChart2,
     optchain: Table,
+    ivmonitor: Activity,
     stockfutures: Package,
     warrants: Filter,
     replay: History,

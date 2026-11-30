@@ -434,6 +434,27 @@ export const PANEL_PREVIEWS: Record<BlockType, ReactNode> = {
             ))}
         </Frame>
     ),
+    ivmonitor: (
+        <Frame>
+            <rect x='8' y='8' width='32' height='12' rx='2' fill={muted} fillOpacity='0.22' />
+            <rect x='44' y='8' width='32' height='12' rx='2' fill={muted} fillOpacity='0.22' />
+            <rect x='80' y='8' width='32' height='12' rx='2' fill={muted} fillOpacity='0.22' />
+            <polyline
+                points='8,38 28,34 48,36 68,26 88,28 110,22'
+                fill='none'
+                stroke={accent}
+                strokeWidth='1.8'
+            />
+            <polyline
+                points='8,54 28,56 48,50 68,46 88,48 110,42'
+                fill='none'
+                stroke={up}
+                strokeWidth='1.5'
+            />
+            <Ln x={10} y={64} w={42} o={0.5} />
+            <Ln x={64} y={64} w={46} o={0.5} />
+        </Frame>
+    ),
     stockfutures: (
         <Frame>
             {[0, 1, 2, 3].map((i) => (

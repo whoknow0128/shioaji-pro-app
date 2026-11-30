@@ -43,6 +43,7 @@ import {
 } from './components/market-pulse-panel';
 import { NoticeCenter } from './components/notice-center';
 import { OptPayoff } from './components/opt-payoff';
+import { IvMonitorPanel } from './components/iv-monitor-panel';
 import { OptionChain } from './components/option-chain';
 import { OrderConfirmHost } from './components/order-confirm-dialog';
 import { UsRepriceHost } from './components/bottom-dock-us';
@@ -179,6 +180,7 @@ const POPOUT_TYPES: ReadonlySet<string> = new Set([
     'company',
     'volprofile',
     'optchain',
+    'ivmonitor',
     'pnl',
     'holdingmap',
     'replay',
@@ -469,6 +471,8 @@ function BlockBody({
             );
         case 'optchain':
             return <OptionChain onPick={onSelectCode} />;
+        case 'ivmonitor':
+            return <IvMonitorPanel onPick={onSelectCode} />;
         case 'stockfutures':
             return (
                 <StockFuturesPanel
@@ -850,6 +854,8 @@ function PopoutView({
         // popout T 字 click → switch the MAIN window's selected symbol so
         // 下單面板等連動面板跟著動（issue #1: T 字要同時連動下單面板）
         body = <OptionChain onPick={broadcastSelectCode} />;
+    else if (type === 'ivmonitor')
+        body = <IvMonitorPanel onPick={broadcastSelectCode} />;
     else if (type === 'combo') body = <ComboTicket />;
     else if (type === 'combolist')
         body = (
