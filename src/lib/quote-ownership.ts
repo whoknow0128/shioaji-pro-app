@@ -74,11 +74,38 @@ function scheduleReleaseRetry() {
         if (getStreamStatus() === 'live') sync(true);
     }, RELEASE_RETRY_MS);
 }
+// Exceeds 2× STREAM_REQUEST_TIMEOUT_MS so US Tick (drop + subscribe) finishes
+// its own uncertain-outcome handling before this safety cap triggers.
+export const QUOTE_REQUEST_TIMEOUT_MS = 25_000;
+const OWNERSHIP_PACE_BATCH = 40;
+const OWNERSHIP_PACE_WINDOW_MS = 5000;
+
+function withQuoteTimeout<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('行情訂閱操作逾時')), QUOTE_REQUEST_TIMEOUT_MS);
+    });
+    return Promise.race([request, timedOut]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
+}
+
+function makeOwnershipPacer() {
+    let sent = 0;
+    let windowStart = Date.now();
+    return async () => {
+        if (sent > 0 && sent % OWNERSHIP_PACE_BATCH === 0) {
+            const wait = windowStart + OWNERSHIP_PACE_WINDOW_MS - Date.now();
+            if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+            windowStart = Date.now();
+        }
+        sent++;
+    };
+}
+
 function scheduleSubscribeRetry() {
     if (subscribeRetry !== undefined) return;
     subscribeRetry = setTimeout(() => {
         subscribeRetry = undefined;
-        if (getStreamStatus() === 'live') sync(true);
+        if (getStreamStatus() === 'live') sync();
     }, 5_000);
 }
 // #201: quotes the App's background engine watches. A page going away
@@ -98,20 +125,21 @@ function sync(immediate = false) {
     clients.set(client, new Map([...local].map(([k, v]) => [k, v.desired])));
     queue = queue.catch(() => undefined).then(async () => {
         if (!canOwn()) return;
+        const pace = makeOwnershipPacer();
         const desired = desiredNow();
         for (const [key, value] of desired) if (!active.has(key)) {
             if (!canOwn()) return;
             // 先記再送：請求送出後頁面才卸載，訂閱也不會漏記
             remember(key, value);
             channel?.postMessage({ kind: 'held', keys: [key] }); // 別的分頁正準備清理時也要看得到
-            try { await subscribeQuote(value.contract, value.type, ...oddOpts(value)); active.set(key, value); } catch { scheduleSubscribeRetry(); }
+            try { await pace(); await withQuoteTimeout(subscribeQuote(value.contract, value.type, ...oddOpts(value))); active.set(key, value); } catch { scheduleSubscribeRetry(); }
         }
         if (![...active.keys()].some(key => !desired.has(key))) return;
         if (!immediate) await new Promise(resolve => setTimeout(resolve, RELEASE_GRACE_MS));
         const still = immediate ? desired : desiredNow();
         for (const [key, value] of active) if (!still.has(key)) {
             if (!canOwn()) return;
-            try { await unsubscribeQuote(value.contract, value.type, ...oddOpts(value)); active.delete(key); forget(key); } catch { scheduleReleaseRetry(); /* preserve ownership; retried by scheduleReleaseRetry or a later sync */ }
+            try { await pace(); await withQuoteTimeout(unsubscribeQuote(value.contract, value.type, ...oddOpts(value))); active.delete(key); forget(key); } catch { scheduleReleaseRetry(); /* preserve ownership; retried by scheduleReleaseRetry or a later sync */ }
         }
     });
 }
@@ -122,13 +150,15 @@ function sweepOrphans() {
     sweepTimer = undefined;
     queue = queue.catch(() => undefined).then(async () => {
         if (!canOwn()) return;
+        const pace = makeOwnershipPacer();
         for (const [key, entry] of orphans) {
             orphans.delete(key);
             // 每一筆都重看：退訂在等回應的時候，可能又有人要了這個商品
             if (desiredNow().has(key) || active.has(key)) continue;
             if (heldElsewhere.has(key)) { forget(key); continue; }
             try {
-                await unsubscribeQuote(entry.contract, entry.type, ...oddOpts(entry));
+                await pace();
+                await withQuoteTimeout(unsubscribeQuote(entry.contract, entry.type, ...oddOpts(entry)));
                 forget(key);
             } catch { /* 留在記錄裡，下一次載入再試 */ }
         }

@@ -4,9 +4,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { QuoteState } from '../lib/stream';
 import { useQuote, type PriceQuoteState } from './use-stream';
 
-const mocks = vi.hoisted(() => ({ quotes: new Map<string, QuoteState>(), listeners: new Set<() => void>() }));
-vi.mock('../lib/contracts-cache', () => ({ ensureContract: async (code: string) => ({ code }) }));
-vi.mock('../lib/quote-ownership', () => ({ retainContractQuotes: () => () => undefined }));
+const mocks = vi.hoisted(() => ({
+    quotes: new Map<string, QuoteState>(),
+    listeners: new Set<() => void>(),
+    ensure: vi.fn(async (code: string) => ({ code })),
+    retain: vi.fn(() => () => undefined),
+}));
+vi.mock('../lib/contracts-cache', () => ({ ensureContract: mocks.ensure }));
+vi.mock('../lib/quote-ownership', () => ({ retainContractQuotes: mocks.retain }));
 vi.mock('../lib/stream', () => ({
     ensureStream: vi.fn(), getQuote: (code: string, odd: boolean) => mocks.quotes.get(`${code}:${odd}`),
     subscribeQuoteStore: (_code: string, listener: () => void) => { mocks.listeners.add(listener); return () => { mocks.listeners.delete(listener); }; },
@@ -20,7 +25,7 @@ function Probe({ code = '2330', oddLot = false }: { code?: string; oddLot?: bool
     return null;
 }
 function FullProbe() { full = useQuote('2330'); return null; }
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.quotes.clear(); mocks.listeners.clear(); renders = 0; });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.quotes.clear(); mocks.listeners.clear(); mocks.ensure.mockReset().mockImplementation(async (code: string) => ({ code })); mocks.retain.mockReset().mockImplementation(() => () => undefined); renders = 0; });
 afterEach(() => { act(() => root?.unmount()); vi.unstubAllGlobals(); });
 const quote = () => ({ tick: { close: '2420' }, lastDir: 0, seq: 1, flashSeq: 1 }) as QuoteState;
 function publish(value: QuoteState) { act(() => { mocks.quotes.set('2330:false', value); mocks.listeners.forEach(listener => listener()); }); }
@@ -57,4 +62,21 @@ it('既有完整視圖仍收到 BidAsk 與 seq 變動', async () => {
     const changed = { ...full!, bidask: { code: '2330' } as QuoteState['bidask'], seq: 2 };
     publish(changed);
     expect(full).toBe(changed);
+});
+
+it('retries ensureContract after a transient failure and retains quotes on recovery', async () => {
+    vi.useFakeTimers();
+    try {
+        mocks.ensure
+            .mockRejectedValueOnce(new Error('transient net error'))
+            .mockResolvedValueOnce({ code: '2330' });
+        await act(async () => { root = create(createElement(FullProbe)); });
+        expect(mocks.ensure).toHaveBeenCalledTimes(1);
+        expect(mocks.retain).not.toHaveBeenCalled();
+        await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+        expect(mocks.ensure).toHaveBeenCalledTimes(2);
+        expect(mocks.retain).toHaveBeenCalledWith({ code: '2330' }, undefined);
+    } finally {
+        vi.useRealTimers();
+    }
 });

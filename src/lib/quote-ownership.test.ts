@@ -287,4 +287,20 @@ describe('quote ownership shared consumers', () => {
             expect(mocks.unsubscribe).not.toHaveBeenCalled();
         });
     });
+    it('times out a hung subscribe request without wedging the queue and retries after 5s', async () => {
+        vi.useFakeTimers();
+        try {
+            const { retainQuote, QUOTE_REQUEST_TIMEOUT_MS } = await import('./quote-ownership');
+            mocks.subscribe.mockImplementationOnce(() => new Promise(() => {})); // hangs forever
+            const release = retainQuote(contract, 'Tick');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(QUOTE_REQUEST_TIMEOUT_MS);
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(mocks.subscribe).toHaveBeenCalledTimes(2);
+            release();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

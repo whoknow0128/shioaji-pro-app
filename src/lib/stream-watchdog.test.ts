@@ -246,3 +246,64 @@ it('probes and reconnects within 2s if foregrounded after silent stale period', 
     expect(first.closed).toBe(true);
     expect(FakeEventSource.all.length).toBe(before + 1);
 });
+
+it('resubscribes TW Tick when BidAsk keeps updating while Tick is silent past 30s, and resets backoff on Tick', async () => {
+    m.post.mockResolvedValue({ success: true });
+    const { stream, first } = await open();
+    stream.registerSubscription({
+        security_type: 'FUT',
+        exchange: 'TAIFEX',
+        code: 'TMFR1',
+        target_code: 'TMFL6',
+        quote_type: 'Tick',
+        intraday_odd: false,
+    });
+
+    // Advance past 30s while only bidask_fop arrives for physical TMFL6
+    for (let i = 0; i <= stream.TW_TICK_MIN_BIDASK; i++) {
+        first.emit('bidask_fop', { code: 'TMFL6', date: '2026-11-30', time: '10:00:00', bid_price: ['40000'], bid_volume: [1], ask_price: ['40001'], ask_volume: [1] });
+        await vi.advanceTimersByTimeAsync(7_000);
+    }
+    const tickResubs = () => m.post.mock.calls.filter(c => c[0] === '/api/v1/stream/subscribe' && c[1]?.code === 'TMFR1' && c[1]?.quote_type === 'Tick');
+    expect(tickResubs()).toHaveLength(1);
+
+    // Next 30s without tick does not re-fire yet because backoff doubled to 60s
+    for (let i = 0; i < 6; i++) {
+        first.emit('bidask_fop', { code: 'TMFL6', date: '2026-11-30', time: '10:01:00', bid_price: ['40000'], bid_volume: [1], ask_price: ['40001'], ask_volume: [1] });
+        await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(tickResubs()).toHaveLength(1);
+
+    // After another 35s (>60s backoff since recovery at t=35s -> next eligible at t=95s), it retries once more
+    await vi.advanceTimersByTimeAsync(35_000);
+    first.emit('bidask_fop', { code: 'TMFL6', date: '2026-11-30', time: '10:02:00', bid_price: ['40000'], bid_volume: [1], ask_price: ['40001'], ask_volume: [1] });
+    await vi.advanceTimersByTimeAsync(stream.WATCHDOG_TICK_MS);
+    expect(tickResubs()).toHaveLength(2);
+
+    // A Tick arrives -> resets silence timer and backoff back to 30s
+    first.emit('tick_fop', { code: 'TMFL6', date: '2026-11-30', time: '10:02:05', close: '40000', volume: 1, tick_type: 1 });
+    for (let i = 0; i <= stream.TW_TICK_MIN_BIDASK; i++) {
+        first.emit('bidask_fop', { code: 'TMFL6', date: '2026-11-30', time: '10:02:10', bid_price: ['40000'], bid_volume: [1], ask_price: ['40001'], ask_volume: [1] });
+        await vi.advanceTimersByTimeAsync(7_000);
+    }
+    expect(tickResubs()).toHaveLength(3);
+});
+
+it('does not resubscribe TW Tick when bidask updates are too few or Tick arrived recently', async () => {
+    m.post.mockResolvedValue({ success: true });
+    const { stream, first } = await open();
+    stream.registerSubscription({
+        security_type: 'STK',
+        exchange: 'TSE',
+        code: '2330',
+        target_code: null,
+        quote_type: 'Tick',
+        intraday_odd: false,
+    });
+    // Fewer than TW_TICK_MIN_BIDASK updates even over >30s -> should not resubscribe
+    first.emit('bidask_stk', { code: '2330', date: '2026-11-30', time: '10:00:00', bid_price: ['1000'], bid_volume: [1], ask_price: ['1005'], ask_volume: [1] });
+    await vi.advanceTimersByTimeAsync(35_000);
+    first.emit('bidask_stk', { code: '2330', date: '2026-11-30', time: '10:00:35', bid_price: ['1000'], bid_volume: [1], ask_price: ['1005'], ask_volume: [1] });
+    await vi.advanceTimersByTimeAsync(stream.WATCHDOG_TICK_MS);
+    expect(m.post.mock.calls.filter(c => c[0] === '/api/v1/stream/subscribe')).toHaveLength(0);
+});

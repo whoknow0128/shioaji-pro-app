@@ -44,8 +44,20 @@ export function useQuote(code: string | null, options?: UseQuoteOptions): PriceQ
         ensureStream();
         let active = true;
         let release: (() => void) | undefined;
-        if (code) void ensureContract(code).then(c => { if (active) release = retainContractQuotes(c, oddLot ? { oddLot } : undefined); }).catch(() => undefined);
-        return () => { active = false; release?.(); };
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
+        let retryDelay = 5_000;
+        const acquire = () => {
+            if (!active || !code) return;
+            void ensureContract(code)
+                .then(c => { if (active) release = retainContractQuotes(c, oddLot ? { oddLot } : undefined); })
+                .catch(() => {
+                    if (!active) return;
+                    retryTimer = setTimeout(acquire, retryDelay);
+                    retryDelay = Math.min(retryDelay * 2, 30_000);
+                });
+        };
+        acquire();
+        return () => { active = false; if (retryTimer !== undefined) clearTimeout(retryTimer); release?.(); };
     }, [code, oddLot]);
     return useSyncExternalStore(
         (listener) =>

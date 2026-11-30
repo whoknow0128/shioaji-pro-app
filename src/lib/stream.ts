@@ -337,6 +337,118 @@ function closeUsStreams() {
     if (usReopenTimer) { clearTimeout(usReopenTimer); usReopenTimer = null; }
 }
 
+// 台股彙總 SSE 的逐筆沉默恢復（與美股 checkUsWatchdog 對稱）：五檔（BidAsk）持續
+// 更新、但同一檔的 Tick 長時間無聲時，單獨重送該檔 Tick 訂閱，不重連整條 SSE。
+export const TW_TICK_SILENCE_MS = 30_000;
+export const TW_TICK_MIN_BIDASK = 5;
+const TW_TICK_RECOVERY_MAX_BACKOFF_MS = 120_000;
+
+interface TwFeedActivity {
+    lastTickAt: number;
+    lastBidAskAt: number;
+    bidaskSinceTick: number;
+    lastRecoveryAt: number;
+    backoffMs: number;
+}
+
+const twActivity = new Map<string, TwFeedActivity>();
+let twRecoveryChain: Promise<void> = Promise.resolve();
+
+const twActivityKey = (code: string, oddLot: boolean) => (oddLot ? `${code}:odd` : code);
+
+function markTwTick(code: string, oddLot = false, now = Date.now()) {
+    if (!code || code.startsWith('US:')) return;
+    const key = twActivityKey(code, oddLot);
+    const existing = twActivity.get(key);
+    if (existing) {
+        existing.lastTickAt = now;
+        existing.bidaskSinceTick = 0;
+        existing.backoffMs = TW_TICK_SILENCE_MS;
+    } else {
+        twActivity.set(key, {
+            lastTickAt: now,
+            lastBidAskAt: 0,
+            bidaskSinceTick: 0,
+            lastRecoveryAt: 0,
+            backoffMs: TW_TICK_SILENCE_MS,
+        });
+    }
+}
+
+function markTwBidAsk(code: string, oddLot = false, now = Date.now()) {
+    if (!code || code.startsWith('US:')) return;
+    const key = twActivityKey(code, oddLot);
+    const existing = twActivity.get(key);
+    if (existing) {
+        if (existing.lastTickAt === 0) existing.lastTickAt = now;
+        existing.lastBidAskAt = now;
+        existing.bidaskSinceTick += 1;
+    } else {
+        twActivity.set(key, {
+            lastTickAt: now,
+            lastBidAskAt: now,
+            bidaskSinceTick: 1,
+            lastRecoveryAt: 0,
+            backoffMs: TW_TICK_SILENCE_MS,
+        });
+    }
+}
+
+function resetTwActivityOnOpen(now = Date.now()) {
+    for (const entry of twActivity.values()) {
+        entry.lastTickAt = now;
+        entry.bidaskSinceTick = 0;
+        entry.lastRecoveryAt = 0;
+        entry.backoffMs = TW_TICK_SILENCE_MS;
+    }
+}
+
+function recoverTwTickSubscriptions(bodies: Record<string, unknown>[]) {
+    if (bodies.length === 0) return;
+    twRecoveryChain = twRecoveryChain
+        .catch(() => undefined)
+        .then(async () => {
+            const pace = makePacer();
+            for (const body of bodies) {
+                if ((shared && !shared.isOwner()) || !es || status !== 'live') return;
+                await pace();
+                try {
+                    await postStream('subscribe', body);
+                } catch {
+                    // backoff + next watchdog tick will retry
+                }
+            }
+        });
+}
+
+function checkTwWatchdog(now = Date.now(), minSilenceMs = TW_TICK_SILENCE_MS) {
+    if ((shared && !shared.isOwner()) || !es || status !== 'live' || replaying) return;
+    const due: Record<string, unknown>[] = [];
+    for (const [key, body] of subscriptionRegistry.entries()) {
+        if (isUsTickRegistryKey(key)) continue;
+        const code = typeof body.code === 'string' ? body.code : '';
+        if (!code || code.startsWith('US:')) continue;
+        if ((body as { region?: unknown }).region === 'US') continue;
+        if (body.quote_type !== 'Tick') continue;
+        const odd = Boolean(body.intraday_odd);
+        const target = typeof body.target_code === 'string' && body.target_code ? body.target_code : '';
+        const entry =
+            twActivity.get(twActivityKey(code, odd)) ??
+            (target ? twActivity.get(twActivityKey(target, odd)) : undefined);
+        if (!entry) continue;
+        if (entry.bidaskSinceTick < TW_TICK_MIN_BIDASK) continue;
+        if (entry.lastBidAskAt <= entry.lastTickAt) continue;
+        if (now - entry.lastTickAt < minSilenceMs) continue;
+        if (entry.lastBidAskAt - entry.lastTickAt < minSilenceMs) continue;
+        if (now - entry.lastBidAskAt > STALE_AFTER_MS) continue;
+        if (now - entry.lastRecoveryAt < entry.backoffMs) continue;
+        entry.lastRecoveryAt = now;
+        entry.backoffMs = Math.min(entry.backoffMs * 2, TW_TICK_RECOVERY_MAX_BACKOFF_MS);
+        due.push(body);
+    }
+    if (due.length > 0) recoverTwTickSubscriptions(due);
+}
+
 function nextTickState(prev: QuoteState | undefined, tick: SseTick): QuoteState {
     const prevClose = prev?.tick ? Number(prev.tick.close) : undefined;
     const close = Number(tick.close);
@@ -358,12 +470,14 @@ function nextTickState(prev: QuoteState | undefined, tick: SseTick): QuoteState 
 }
 
 function ingestOddTick(tick: SseTick) {
+    markTwTick(tick.code, true);
     oddQuotes.set(tick.code, nextTickState(oddQuotes.get(tick.code), tick));
     emitQuote(tick.code, true);
     if (!tick.simtrade && tick.volume > 0) oddTickListeners.forEach((l) => l(tick));
 }
 
 function ingestTick(tick: SseTick) {
+    markTwTick(tick.code, false);
     const state = nextTickState(quotes.get(tick.code), tick);
     quotes.set(tick.code, state);
     emitQuote(tick.code);
@@ -393,6 +507,7 @@ function nextBidAskState(prev: QuoteState | undefined, bidask: SseBidAsk): Quote
 function handleBidAsk(raw: string) {
     const bidask = JSON.parse(raw) as SseBidAsk;
     if (bidask.intraday_odd) {
+        markTwBidAsk(bidask.code, true);
         oddQuotes.set(bidask.code, nextBidAskState(oddQuotes.get(bidask.code), bidask));
         emitQuote(bidask.code, true);
         return;
@@ -403,6 +518,7 @@ function handleBidAsk(raw: string) {
 }
 
 function ingestBidAsk(bidask: SseBidAsk) {
+    markTwBidAsk(bidask.code, false);
     quotes.set(bidask.code, nextBidAskState(quotes.get(bidask.code), bidask));
     emitQuote(bidask.code);
     bidAskListeners.forEach((l) => l(bidask));
@@ -512,6 +628,7 @@ export function registerSubscription(body: {
     quote_type: string;
     intraday_odd: boolean;
 }) {
+    if (body.target_code) registerCodeAlias(body.target_code, body.code);
     subscriptionRegistry.set(subscriptionKey(body.code, body.quote_type, body.intraday_odd), body);
 }
 
@@ -522,6 +639,7 @@ function subscriptionKey(code: string, quoteType: string, oddLot = false) {
 
 export function unregisterSubscription(code: string, quoteType: string, oddLot = false) {
     subscriptionRegistry.delete(subscriptionKey(code, quoteType, oddLot));
+    if (quoteType === 'Tick') twActivity.delete(twActivityKey(code, oddLot));
 }
 
 /** Bodies replayed after a reconnect (diagnostics / tests). */
@@ -1024,6 +1142,7 @@ function checkWatchdog() {
     if (shared && !shared.isOwner()) return;
     const now = Date.now();
     checkUsWatchdog(now, 30_000);
+    checkTwWatchdog(now, TW_TICK_SILENCE_MS);
     const gap = lastCheckAt > 0 ? now - lastCheckAt : 0;
     // One grace per resume: only when this check is late but the previous one
     // was on time and the stream was not already silent then. A throttled
@@ -1150,6 +1269,7 @@ function connect() {
         if (silentConnections === 0) retryDelay = 1000;
         heartbeatSinceOpen = false;
         markActivity();
+        resetTwActivityOnOpen();
         setStatus('live');
         // SSE does not replay contract changes missed while disconnected —
         // re-query on every successful connection so a daily update cannot
@@ -1267,6 +1387,7 @@ function onForeground() {
         openUsStreams();
         checkUsWatchdog(now, 15_000);
     }
+    checkTwWatchdog(now, 15_000);
 
     if (status === 'down' || status === 'stale' || !es || es.readyState === 2) {
         if (foregroundVerifyTimer) { clearTimeout(foregroundVerifyTimer); foregroundVerifyTimer = null; }
