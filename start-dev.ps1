@@ -1,4 +1,4 @@
-﻿# Shioaji Pro App — 一鍵啟動開發服務腳本 (Windows PowerShell)
+﻿# Shioaji Pro App — 一鍵啟動開發服務腳本 (Windows PowerShell 5.1+)
 $ErrorActionPreference = "Stop"
 if ($PSScriptRoot) { Set-Location $PSScriptRoot } else { Set-Location (Get-Location) }
 $ScriptDir = (Get-Location).Path
@@ -23,16 +23,156 @@ function ConvertTo-CanonVersion([string]$Version) {
     return $s
 }
 
+function Find-AppBrowser {
+    $candidates = @(
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+        "$env:LocalAppData\Google\Chrome\Application\chrome.exe"
+    )
+    foreach ($path in $candidates) {
+        if ($path -and (Test-Path $path)) { return $path }
+    }
+    foreach ($cmd in @("msedge", "chrome")) {
+        $found = Get-Command $cmd -ErrorAction SilentlyContinue
+        if ($found) { return $found.Source }
+    }
+    return $null
+}
+
+function Open-TerminalWindow([string]$Url, [string]$BrowserPath) {
+    if ($BrowserPath) {
+        Start-Process -FilePath $BrowserPath -ArgumentList "--app=$Url"
+    } else {
+        Start-Process $Url
+    }
+}
+
+function Get-CliShioajiVersion {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = (& shioaji --version 2>&1 | Out-String)
+        if ($out -match '(?m)^shioaji\s+(\S+)') { return $Matches[1] }
+    } catch {}
+    finally { $ErrorActionPreference = $prev }
+    return ""
+}
+
+function Invoke-NativeChecked([scriptblock]$Action) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Action
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 $ExpectedVersionRaw = ""
 $VersionFile = Join-Path $ScriptDir "SHIOAJI_VERSION"
 if (Test-Path $VersionFile) {
     $ExpectedVersionRaw = (Get-Content -Path $VersionFile -Raw -Encoding UTF8).Trim()
 }
 $ExpectedVersion = ConvertTo-CanonVersion $ExpectedVersionRaw
+$ExpectedPipVersion = $ExpectedVersionRaw.TrimStart('v', 'V')
 
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  Shioaji Pro App 服務啟動程序" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
+
+# 0. 環境前置檢查（首次 clone 後自動補齊 node_modules / .env / shioaji CLI）
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    Write-Host "[✗] 找不到 Node.js，請先安裝 Node.js 20+：https://nodejs.org/" -ForegroundColor Red
+    exit 1
+}
+
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+    if (Get-Command corepack -ErrorAction SilentlyContinue) {
+        Write-Host "[*] 找不到 pnpm，嘗試透過 corepack 啟用..." -ForegroundColor Yellow
+        [void](Invoke-NativeChecked { & corepack enable })
+    }
+    if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+        Write-Host "[✗] 找不到 pnpm，請先執行：npm install -g pnpm" -ForegroundColor Red
+        exit 1
+    }
+}
+
+if (-not (Test-Path (Join-Path $ScriptDir "node_modules"))) {
+    Write-Host "[*] 首次啟動：偵測到缺少 node_modules，正在執行 pnpm install..." -ForegroundColor Yellow
+    $exitCode = Invoke-NativeChecked { & pnpm install }
+    if ($exitCode -ne 0) {
+        Write-Host "[✗] pnpm install 失敗，請確認網路與 pnpm 設定後重試。" -ForegroundColor Red
+        exit 1
+    }
+}
+
+$EnvFile = Join-Path $ScriptDir ".env"
+$EnvExampleFile = Join-Path $ScriptDir ".env.example"
+if (-not (Test-Path $EnvFile)) {
+    if (Test-Path $EnvExampleFile) {
+        Copy-Item -Path $EnvExampleFile -Destination $EnvFile
+        Write-Host "[!] 已建立 .env（從 .env.example 複製）。" -ForegroundColor Yellow
+    } else {
+        Write-Host "[✗] 找不到 .env 與 .env.example，無法啟動 Shioaji API Server。" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "    請先編輯 .env 填入你的 SJ_API_KEY 與 SJ_SEC_KEY，再重新執行本腳本。" -ForegroundColor Yellow
+    exit 1
+}
+
+$envText = Get-Content -Path $EnvFile -Raw -Encoding UTF8
+if ($envText -match 'SJ_API_KEY=your_api_key_here' -or $envText -match 'SJ_SEC_KEY=your_secret_key_here') {
+    Write-Host "[!] 偵測到 .env 仍為範例佔位金鑰，請先填入你的 SJ_API_KEY 與 SJ_SEC_KEY 後再重試。" -ForegroundColor Yellow
+    exit 1
+}
+
+$shioajiCmd = Get-Command shioaji -ErrorAction SilentlyContinue
+$cliVerRaw = if ($shioajiCmd) { Get-CliShioajiVersion } else { "" }
+
+$needCliInstall = (-not $shioajiCmd)
+$cliMismatch = $shioajiCmd -and $ExpectedVersion -and $cliVerRaw -and ((ConvertTo-CanonVersion $cliVerRaw) -ne $ExpectedVersion)
+if ($cliMismatch) {
+    Write-Host "[!] 目前 shioaji CLI 版本為 $cliVerRaw，專案需求為 $ExpectedVersionRaw。" -ForegroundColor Yellow
+    $ans = Read-Host "是否立即自動更新為 shioaji / shioaji-cli $ExpectedPipVersion？(Y/n)"
+    if (-not $ans -or $ans -match '^[Yy]') {
+        $needCliInstall = $true
+    }
+}
+
+if ($needCliInstall) {
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        Write-Host "[✗] 找不到 Python 與 shioaji CLI，請先安裝 Python 3 或手動安裝 shioaji-cli $ExpectedPipVersion。" -ForegroundColor Red
+        exit 1
+    }
+    # 若舊的 CLI daemon 正在執行，先停止以免覆寫 shioaji.exe 時被鎖定
+    $oldListen = Get-NetTCPConnection -LocalPort $ApiPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($oldListen) {
+        $oldProc = Get-Process -Id $oldListen.OwningProcess -ErrorAction SilentlyContinue
+        if ($oldProc -and ($oldProc.ProcessName -like "shioaji*") -and (-not ($oldProc.Path -like "*\Shioaji Pro\*"))) {
+            Write-Host "[*] 正在停止舊版 shioaji CLI 服務 (PID: $($oldProc.Id))..." -ForegroundColor Yellow
+            [void](Invoke-NativeChecked { & shioaji server stop *> $null })
+            Start-Sleep -Seconds 1
+            if (Get-Process -Id $oldProc.Id -ErrorAction SilentlyContinue) {
+                Stop-Process -Id $oldProc.Id -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
+    $pkgSpecs = if ($ExpectedPipVersion) {
+        @("shioaji==$ExpectedPipVersion", "shioaji-cli==$ExpectedPipVersion")
+    } else {
+        @("shioaji", "shioaji-cli")
+    }
+    Write-Host "[*] 正在安裝/更新 $($pkgSpecs -join ' ')..." -ForegroundColor Yellow
+    $pipExit = Invoke-NativeChecked { & python -m pip install --upgrade @pkgSpecs }
+    if ($pipExit -ne 0) {
+        Write-Host "[✗] 安裝 shioaji-cli 失敗，請手動執行：python -m pip install --upgrade $($pkgSpecs -join ' ')" -ForegroundColor Red
+        exit 1
+    }
+}
 
 # 1. 檢查並啟動 Shioaji API Server (Port 21322)
 $needStart = $true
@@ -78,7 +218,7 @@ if ($apiListen) {
             "狀態異常或 Token 已過期"
         }
         Write-Host "[!] 偵測到 CLI Shioaji API Server $reason (PID: $listenPid)，正在重新啟動..." -ForegroundColor Yellow
-        try { & shioaji server stop *> $null } catch {}
+        [void](Invoke-NativeChecked { & shioaji server stop *> $null })
         Start-Sleep -Seconds 1
         if (Get-Process -Id $listenPid -ErrorAction SilentlyContinue) {
             Stop-Process -Id $listenPid -Force -ErrorAction SilentlyContinue
@@ -89,15 +229,10 @@ if ($apiListen) {
 
 if ($needStart) {
     if ($ExpectedVersion) {
-        try {
-            $cliOut = (& shioaji --version 2>$null | Out-String)
-            if ($cliOut -match 'shioaji\s+(\S+)') {
-                $cliVer = $Matches[1]
-                if ((ConvertTo-CanonVersion $cliVer) -ne $ExpectedVersion) {
-                    Write-Host "[!] 警告：本機 shioaji CLI 版本為 $cliVer，與專案 SHIOAJI_VERSION ($ExpectedVersionRaw) 不符，美股等新功能可能失敗。" -ForegroundColor Yellow
-                }
-            }
-        } catch {}
+        $cliVer = Get-CliShioajiVersion
+        if ($cliVer -and ((ConvertTo-CanonVersion $cliVer) -ne $ExpectedVersion)) {
+            Write-Host "[!] 警告：本機 shioaji CLI 版本為 $cliVer，與專案 SHIOAJI_VERSION ($ExpectedVersionRaw) 不符，美股等新功能可能失敗。" -ForegroundColor Yellow
+        }
     }
 
     Write-Host "[*] 正在啟動 Shioaji API Server (127.0.0.1:$ApiPort)..." -ForegroundColor Yellow
@@ -130,21 +265,39 @@ if ($needStart) {
     }
 }
 
-# 2. 檢查並啟動前端 Vite 開發伺服器 (Port 5173)
+# 2. 檢查並啟動前端 Vite 開發伺服器 (Port 5173)，以獨立視窗開啟
+$appBrowser = Find-AppBrowser
 $webListening = Get-NetTCPConnection -LocalPort $WebPort -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -gt 0 }
 if ($webListening) {
     $webPid = ($webListening | Select-Object -First 1).OwningProcess
     Write-Host "[✓] 前端 Vite 伺服器已在 $WebUrl 運行中 (PID: $webPid)" -ForegroundColor Green
-    Write-Host "[*] 正在開啟瀏覽器: $WebUrl" -ForegroundColor Cyan
-    Start-Process $WebUrl
+    Write-Host "[*] 正在開啟視窗: $WebUrl" -ForegroundColor Cyan
+    Open-TerminalWindow -Url $WebUrl -BrowserPath $appBrowser
 } else {
     Write-Host "[*] 正在啟動前端 Vite 開發伺服器 ($WebUrl)..." -ForegroundColor Yellow
-    # 延遲 2 秒後自動打開瀏覽器
+    # 等待 5173 就緒後以獨立視窗打開
     Start-Job -ScriptBlock {
-        param($url)
-        Start-Sleep -Seconds 2
-        Start-Process $url
-    } -ArgumentList $WebUrl | Out-Null
+        param($url, $port, $browser)
+        for ($i = 0; $i -lt 60; $i++) {
+            $tcp = $null
+            try {
+                $tcp = New-Object System.Net.Sockets.TcpClient
+                $iar = $tcp.BeginConnect("127.0.0.1", $port, $null, $null)
+                if ($iar.AsyncWaitHandle.WaitOne(250, $false) -and $tcp.Connected) {
+                    $tcp.EndConnect($iar)
+                    $tcp.Close()
+                    break
+                }
+            } catch {}
+            if ($tcp) { $tcp.Dispose() }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($browser) {
+            Start-Process -FilePath $browser -ArgumentList "--app=$url"
+        } else {
+            Start-Process $url
+        }
+    } -ArgumentList $WebUrl, $WebPort, $appBrowser | Out-Null
 
     # 在當前視窗執行 pnpm dev (按 Ctrl+C 可停止前端)
     pnpm dev
