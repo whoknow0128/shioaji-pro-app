@@ -1304,6 +1304,9 @@ export function CandleChart({
         // 尾端也不能動
         const merged = mergeTradeIntoBars(barsRef.current, tail, bucket, price, volume, trade.volumeOnly);
         if (!merged) return;
+        if (tf.minutes > 1) {
+            mergeTradeIntoBars(rawRef.current, rawRef.current.at(-1) ?? null, label, price, volume, trade.volumeOnly);
+        }
         const bar = merged.bar;
         if (merged.kind === 'new') setDataVersion((v) => v + 1);
         lastBarRef.current = bar;
@@ -1442,7 +1445,9 @@ export function CandleChart({
             let boxOut: Record<string, PriceZone[]> | null = null;
             try {
                 out = def.compute(bars, params);
-                boxOut = def.computeBoxes ? def.computeBoxes(bars, params) : null;
+                boxOut = def.computeBoxes
+                    ? def.computeBoxes(bars, params, rawRef.current, tf.minutes)
+                    : null;
             } catch {
                 continue; // a bad param combination must not kill the chart
             }
@@ -1513,6 +1518,10 @@ export function CandleChart({
                                 boxes: zones,
                                 ...boxColors(st.color, st.opacity),
                                 borderWidth: st.width,
+                                baseColor: st.color,
+                                opacity: st.opacity,
+                                showProfile: def.type === 'fvgvp',
+                                showPoc: (params.showPoc ?? 1) !== 0,
                             }),
                         );
                     }

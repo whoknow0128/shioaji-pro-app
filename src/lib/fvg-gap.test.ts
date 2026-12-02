@@ -133,5 +133,60 @@ describe('computeFvgGaps', () => {
         expect(def?.category).toBe('overlay');
         expect(def?.params.find((p) => p.key === 'maxZones')?.def).toBe(20);
         expect(def?.params.find((p) => p.key === 'showHistory')?.def).toBe(1);
+
+        const vpDef = DEF_BY_TYPE.get('fvgvp');
+        expect(vpDef).toBeDefined();
+        expect(vpDef?.category).toBe('overlay');
+        expect(vpDef?.params.find((p) => p.key === 'vpBins')?.def).toBe(15);
+    });
+
+    it('computes volume profile and POC from 1m rawBars only on 5m+ and active FVGs', () => {
+        // 3 aggregated 5m bars: b0 [98,100], b1 [100,110] impulse, b2 [106,112] -> FVG [100, 106]
+        const bars5m: Candle[] = [
+            { time: T0 + 300, open: 99, high: 100, low: 98, close: 100, volume: 10 },
+            { time: T0 + 600, open: 100, high: 110, low: 100, close: 109, volume: 500 },
+            { time: T0 + 900, open: 108, high: 112, low: 106, close: 111, volume: 20 },
+        ];
+        // 1m raw bars inside b1: heavy volume around [102, 104]
+        const raw1m: Candle[] = [
+            { time: T0 + 360, open: 100, high: 102, low: 100, close: 101.5, volume: 50 },
+            { time: T0 + 420, open: 102, high: 104, low: 102, close: 103.5, volume: 300 },
+            { time: T0 + 480, open: 104, high: 106, low: 104, close: 105.5, volume: 100 },
+            { time: T0 + 540, open: 106, high: 110, low: 106, close: 109, volume: 50 },
+        ];
+
+        const on5m = computeFvgGaps(
+            bars5m,
+            { mode: 1, showProfile: true, vpBins: 6, tfMinutes: 5 },
+            raw1m,
+        );
+        expect(on5m.bullFvg).toHaveLength(1);
+        const prof = on5m.bullFvg[0]!.profile!;
+        expect(prof).toBeDefined();
+        expect(prof.bins).toHaveLength(6);
+        expect(Math.round(prof.totalVol)).toBe(450); // 50 + 300 + 100 inside [100, 106]
+        expect(prof.pocPrice).toBeGreaterThanOrEqual(102);
+        expect(prof.pocPrice).toBeLessThanOrEqual(104);
+
+        // On 1m timeframe, VP must NOT be computed
+        const on1m = computeFvgGaps(
+            bars5m,
+            { mode: 1, showProfile: true, vpBins: 6, tfMinutes: 1 },
+            raw1m,
+        );
+        expect(on1m.bullFvg[0]!.profile).toBeUndefined();
+
+        // Mitigated FVG keeps outline only (no profile attached)
+        const mitigatedBars: Candle[] = [
+            ...bars5m,
+            { time: T0 + 1200, open: 106, high: 106, low: 99, close: 99.5, volume: 50 },
+        ];
+        const onMitigated = computeFvgGaps(
+            mitigatedBars,
+            { mode: 1, showProfile: true, vpBins: 6, tfMinutes: 5 },
+            raw1m,
+        );
+        expect(onMitigated.bullFvg[0]!.mitigated).toBe(true);
+        expect(onMitigated.bullFvg[0]!.profile).toBeUndefined();
     });
 });

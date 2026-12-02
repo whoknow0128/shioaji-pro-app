@@ -1,5 +1,5 @@
 // src/lib/price-box.ts — series primitive：在主圖繪製多組獨立矩形價格區
-// （用於 FVG 失衡區、跳空缺口等可同時重疊／並存且各有起迄範圍的區域）。
+// （用於 FVG 失衡區、跳空缺口與 FVG Volume Profile + POC 線）。
 // 使用 logical 座標線性投影（measureXAxis + xOfLogical），確保起點捲出視窗
 // 左緣的未回補缺口依然能正確渲染可見段落。
 
@@ -16,6 +16,7 @@ import type {
     Time,
 } from 'lightweight-charts';
 import { measureXAxis, xOfLogical } from './chart-drawing-geometry';
+import type { ZoneVolumeProfile } from './fvg-gap';
 import { colorWithOpacity } from './indicator-defs';
 
 export interface PriceBoxItem {
@@ -26,6 +27,7 @@ export interface PriceBoxItem {
     top: number;
     bottom: number;
     mitigated: boolean;
+    profile?: ZoneVolumeProfile;
 }
 
 export interface PriceBoxOptions {
@@ -35,6 +37,11 @@ export interface PriceBoxOptions {
     mitigatedFill: string;
     mitigatedBorder: string;
     borderWidth: number;
+    /** 基礎顏色（hex）與使用者透明度（0-100），供量能柱漸層與 POC 線使用 */
+    baseColor?: string;
+    opacity?: number;
+    showProfile?: boolean;
+    showPoc?: boolean;
 }
 
 export const BOX_ACTIVE_FILL_OPACITY = 20;
@@ -42,6 +49,13 @@ export const BOX_ACTIVE_BORDER_OPACITY = 85;
 export const BOX_MITIGATED_COLOR = '#f09436';
 export const BOX_MITIGATED_FILL_OPACITY = 9;
 export const BOX_MITIGATED_BORDER_OPACITY = 42;
+
+export function formatProfileVolume(v: number): string {
+    if (!Number.isFinite(v) || v <= 0) return '';
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+    return String(Math.round(v));
+}
 
 export function boxColors(
     color: string,
@@ -103,6 +117,8 @@ class PriceBoxRenderer implements IPrimitivePaneRenderer {
             const half = lw % 2 === 1 ? 0.5 : 0;
             const snap = (v: number) => Math.round(v - half) + half;
             const minHalf = Math.max(hr, 1);
+            const opScale = Math.max(0, Math.min(o.opacity ?? 100, 100)) / 100;
+            const vpBase = o.baseColor ?? o.activeBorder;
 
             // 先畫歷史已回補、再畫有效未回補，讓未回補缺口保持清晰不被蓋淡
             const ordered = [
@@ -112,8 +128,10 @@ class PriceBoxRenderer implements IPrimitivePaneRenderer {
 
             ctx.lineWidth = lw;
             for (const box of ordered) {
-                const yT = series.priceToCoordinate(Math.max(box.top, box.bottom));
-                const yB = series.priceToCoordinate(Math.min(box.top, box.bottom));
+                const priceHi = Math.max(box.top, box.bottom);
+                const priceLo = Math.min(box.top, box.bottom);
+                const yT = series.priceToCoordinate(priceHi);
+                const yB = series.priceToCoordinate(priceLo);
                 if (yT === null || yB === null) continue;
 
                 const rawX1 =
@@ -141,6 +159,56 @@ class PriceBoxRenderer implements IPrimitivePaneRenderer {
 
                 ctx.fillStyle = box.mitigated ? o.mitigatedFill : o.activeFill;
                 ctx.fillRect(x1, topY, w, h);
+
+                // 僅對未回補 FVG 繪製內部 Volume Profile 與 POC 線（已回補只留外框）
+                if (!box.mitigated && box.profile && o.showProfile) {
+                    const prof = box.profile;
+                    const binsLen = prof.bins.length;
+                    const binSize = (priceHi - priceLo) / binsLen;
+                    const maxBarW = Math.min(w * 0.48, 160 * hr);
+                    if (binsLen > 0 && binSize > 0 && prof.maxVol > 0 && maxBarW >= 2) {
+                        for (let k = 0; k < binsLen; k++) {
+                            const vol = prof.bins[k]!;
+                            if (!(vol > 0)) continue;
+                            const ratio = vol / prof.maxVol;
+                            const barW = Math.max(1, ratio * maxBarW);
+                            const rBot = priceLo + k * binSize;
+                            const rTop = rBot + binSize;
+                            const ryT = series.priceToCoordinate(rTop);
+                            const ryB = series.priceToCoordinate(rBot);
+                            if (ryT === null || ryB === null) continue;
+                            const yTopPx = ryT * vr;
+                            const yH = Math.max(1, ryB * vr - yTopPx);
+                            const alphaPct = Math.round((14 + ratio * 54) * opScale);
+                            ctx.fillStyle = colorWithOpacity(vpBase, alphaPct);
+                            ctx.fillRect(x1, yTopPx, Math.min(w, barW), yH);
+                        }
+                    }
+
+                    if (o.showPoc) {
+                        const pocRawY = series.priceToCoordinate(prof.pocPrice);
+                        if (pocRawY !== null) {
+                            const py = snap(pocRawY * vr);
+                            ctx.strokeStyle = o.activeBorder;
+                            ctx.setLineDash([3 * hr, 2 * hr]);
+                            ctx.beginPath();
+                            ctx.moveTo(x1, py);
+                            ctx.lineTo(x2, py);
+                            ctx.stroke();
+
+                            if (h >= 14 * vr && w >= 56 * hr) {
+                                const label = formatProfileVolume(prof.totalVol);
+                                if (label) {
+                                    ctx.font = `600 ${Math.round(10 * vr)}px 'JetBrains Mono', monospace`;
+                                    ctx.textAlign = 'right';
+                                    ctx.textBaseline = 'bottom';
+                                    ctx.fillStyle = o.activeBorder;
+                                    ctx.fillText(label, x2 - 4 * hr, Math.min(botY - 2 * vr, py - 2 * vr));
+                                }
+                            }
+                        }
+                    }
+                }
 
                 ctx.strokeStyle = box.mitigated
                     ? o.mitigatedBorder

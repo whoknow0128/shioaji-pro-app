@@ -6,6 +6,7 @@ import {
     BOX_MITIGATED_COLOR,
     BOX_MITIGATED_FILL_OPACITY,
     boxColors,
+    formatProfileVolume,
     PriceBoxPrimitive,
     type PriceBoxItem,
 } from './price-box';
@@ -24,11 +25,17 @@ function fakeTarget(w = 800, h = 400, hr = 1, vr = 1) {
         set fillStyle(v: unknown) { fillStyle = v; },
         set strokeStyle(v: unknown) { strokeStyle = v; },
         set lineWidth(_: unknown) {},
+        set font(_: unknown) {},
+        set textAlign(_: unknown) {},
+        set textBaseline(_: unknown) {},
         setLineDash: (d: unknown) => { dash = d; },
         fillRect: (x: number, y: number, rw: number, rh: number) => {
             calls.fills.push({ x, y, w: rw, h: rh, style: fillStyle });
         },
+        fillText: () => {},
         beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
         rect: (x: number, y: number, rw: number, rh: number) => {
             calls.rects.push({ x, y, w: rw, h: rh, style: strokeStyle, dash });
         },
@@ -104,5 +111,39 @@ describe('PriceBoxPrimitive', () => {
         expect(c.activeBorder).toBe(`rgba(255, 0, 0, ${(BOX_ACTIVE_BORDER_OPACITY / 100).toFixed(2)})`);
         expect(c.mitigatedFill).toBe(`rgba(240, 148, 54, ${(BOX_MITIGATED_FILL_OPACITY / 100).toFixed(2)})`);
         expect(c.mitigatedBorder).toBe(`rgba(240, 148, 54, ${(BOX_MITIGATED_BORDER_OPACITY / 100).toFixed(2)})`);
+    });
+
+    it('draws volume profile histogram bars on active boxes and formats volume labels', () => {
+        expect(formatProfileVolume(1500)).toBe('1.5K');
+        expect(formatProfileVolume(2_300_000)).toBe('2.3M');
+        const prim = new PriceBoxPrimitive({
+            boxes: [
+                {
+                    startIndex: 0,
+                    endIndex: 10,
+                    top: 120,
+                    bottom: 100,
+                    mitigated: false,
+                    profile: {
+                        bins: [10, 50, 20],
+                        maxVol: 50,
+                        totalVol: 80,
+                        pocIndex: 1,
+                        pocPrice: 110,
+                    },
+                },
+            ],
+            ...boxColors('#1da370', 100),
+            borderWidth: 1,
+            baseColor: '#1da370',
+            opacity: 100,
+            showProfile: true,
+            showPoc: true,
+        });
+        fakeAttach(prim, 100, 10);
+        const t = fakeTarget(800, 400);
+        prim.paneViews()[0]!.renderer()!.draw(t.target as never);
+        // 1 outer fill + 3 VP histogram bin fills = 4
+        expect(t.calls.fills).toHaveLength(4);
     });
 });

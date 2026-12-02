@@ -107,4 +107,35 @@ describe('CandleChart FVG & Gap indicator', () => {
         expect(text).toContain('FVG');
         expect(text).toContain('"1"');
     });
+
+    it('mounts fvgvp indicator on 5m timeframe using raw 1m bars', async () => {
+        saveInstances([newInstance('fvgvp')]);
+        fetchMock.mockResolvedValue(
+            kbars([
+                ['2026-09-25T09:01:00', '2026-09-25T09:05:00', () => 100],
+                ['2026-09-25T09:06:00', '2026-09-25T09:10:00', () => 105],
+                ['2026-09-25T09:11:00', '2026-09-25T09:15:00', () => 112],
+            ]),
+        );
+
+        act(() => {
+            renderer = create(createElement(CandleChart, { contract: stk, interval: '5m' }), {
+                createNodeMock: () => ({
+                    clientWidth: 800,
+                    clientHeight: 400,
+                    getBoundingClientRect: () => ({ width: 800, height: 400, left: 0, top: 0 }),
+                    addEventListener() {},
+                    removeEventListener() {},
+                    style: {},
+                }),
+            });
+        });
+        await flush();
+
+        // 2 outputs (bullFvg, bearFvg) -> 2 anchor LineSeries
+        const anchors = created.filter((s) => s.kind === 'Line');
+        expect(anchors).toHaveLength(2);
+        const text = JSON.stringify(renderer!.toJSON());
+        expect(text).toContain('FVG-VP');
+    });
 });

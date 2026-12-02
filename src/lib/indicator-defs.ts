@@ -75,6 +75,8 @@ export interface IndicatorDef {
     computeBoxes?: (
         bars: Candle[],
         p: Record<string, number>,
+        rawBars?: Candle[],
+        tfMinutes?: number,
     ) => Record<string, PriceZone[]>;
 }
 
@@ -331,6 +333,64 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
                 showHistory: (p.showHistory ?? 1) !== 0,
                 mitigateMode: p.mitigateMode ?? 0,
             }),
+    },
+    {
+        type: 'fvgvp',
+        label: 'FVG VP 量能分佈',
+        short: 'FVG-VP',
+        desc: '3棒 FVG 內部 1m 量能分佈與 POC 控制價位（5m 以上週期）',
+        aliases: ['fvg', 'volume profile', 'vp', 'poc', 'chartprime', '量能分佈', '失衡'],
+        category: 'overlay',
+        params: [
+            { key: 'vpBins', label: '量能格數', def: 15, min: 5, max: 40 },
+            { key: 'maxZones', label: '最大顯示數量', def: 10, min: 1, max: 100 },
+            {
+                key: 'showHistory',
+                label: '歷史已回補',
+                def: 1,
+                options: [
+                    { value: 1, label: '保留外框 (淡化)' },
+                    { value: 0, label: '僅顯示未回補' },
+                ],
+            },
+            {
+                key: 'showPoc',
+                label: 'POC 控制線',
+                def: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'mitigateMode',
+                label: '回補判定',
+                def: 0,
+                options: [
+                    { value: 0, label: '完全回補' },
+                    { value: 1, label: '觸及邊緣即回補' },
+                ],
+            },
+        ],
+        outputs: [
+            { key: 'bullFvg', label: '看漲 FVG', kind: 'boxes', color: '#1da370' },
+            { key: 'bearFvg', label: '看跌 FVG', kind: 'boxes', color: '#bc25d6' },
+        ],
+        compute: () => ({}),
+        computeBoxes: (b, p, rawBars, tfMinutes) =>
+            computeFvgGaps(
+                b,
+                {
+                    mode: 1,
+                    maxZones: p.maxZones ?? 10,
+                    showHistory: (p.showHistory ?? 1) !== 0,
+                    mitigateMode: p.mitigateMode ?? 0,
+                    showProfile: true,
+                    vpBins: p.vpBins ?? 15,
+                    tfMinutes: tfMinutes ?? 0,
+                },
+                rawBars,
+            ),
     },
     // ---- 副圖震盪 ----
     {
