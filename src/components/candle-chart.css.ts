@@ -26,7 +26,7 @@ const tfBase = style({
     fontFamily: vars.font.mono,
     fontSize: '0.7rem',
     fontWeight: 500,
-    padding: '2px 10px',
+    padding: '2px 8px',
     cursor: 'pointer',
     background: 'transparent',
     border: '1px solid transparent',
@@ -45,6 +45,95 @@ export const tfBtn = styleVariants({
             background: vars.color.muted,
         },
     ],
+});
+
+export const tfMenuWrap = style({
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+});
+
+const tfMoreBase = style([
+    tfBase,
+    {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '3px',
+        padding: '2px 6px',
+    },
+]);
+
+export const tfMoreBtn = styleVariants({
+    normal: [tfMoreBase],
+    active: [
+        tfMoreBase,
+        {
+            color: vars.color.foreground,
+            background: vars.color.muted,
+        },
+    ],
+});
+
+export const tfMenuBackdrop = style({
+    position: 'fixed',
+    inset: 0,
+    zIndex: 40,
+});
+
+export const tfMenu = style({
+    position: 'absolute',
+    top: 'calc(100% + 4px)',
+    left: 0,
+    zIndex: 41,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    minWidth: '112px',
+    background: vars.color.panelRaised,
+    border: `1px solid ${vars.color.borderBright}`,
+    borderRadius: vars.radius.md,
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+    padding: '4px',
+});
+
+const tfMenuItemBase = style({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '10px',
+    width: '100%',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: vars.radius.sm,
+    padding: '4px 8px',
+    color: vars.color.foreground,
+    fontFamily: vars.font.body,
+    fontSize: '0.68rem',
+    textAlign: 'left',
+    ':hover': { background: vars.color.muted },
+});
+
+export const tfMenuItem = styleVariants({
+    normal: [tfMenuItemBase],
+    active: [
+        tfMenuItemBase,
+        {
+            background: vars.color.muted,
+            fontWeight: 600,
+        },
+    ],
+});
+
+export const tfMenuCode = style({
+    fontFamily: vars.font.mono,
+    fontWeight: 600,
+});
+
+export const tfMenuName = style({
+    fontSize: '0.64rem',
+    color: vars.color.mutedForeground,
 });
 
 export const iconBtn = style([

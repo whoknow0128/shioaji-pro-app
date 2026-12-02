@@ -27,6 +27,7 @@ import {
     Bell,
     ArrowUpDown,
     ChartCandlestick,
+    ChevronDown,
     Copy,
     Crosshair,
     Eye,
@@ -176,24 +177,38 @@ import { createPriceFormatSync } from '../lib/chart-price-format';
 import { emptyPending, mergePendingTrades, mergeTradeIntoBars, pushPending } from '../lib/chart-live-bars';
 import { candleBarTime, candleMinuteLabel, twChartTrade, usChartTrade, type ChartTrade } from '../lib/chart-trade';
 
-// NOTE: the kbars API only serves 1-minute bars, so 1D aggregates a huge
-// payload (a year of TXF ≈ 280k bars / 18MB) — keep the range tight enough
-// to load on slow machines without looking dead
-const TIMEFRAMES: readonly { label: ChartInterval; minutes: number; days: number }[] = [
-    { label: '1m', minutes: 1, days: 3 },
-    { label: '5m', minutes: 5, days: 10 },
-    { label: '15m', minutes: 15, days: 20 },
-    { label: '60m', minutes: 60, days: 60 },
-    { label: '1D', minutes: 1440, days: 240 },
+type TimeframeDef = {
+    label: ChartInterval;
+    minutes: number;
+    days: number;
+    pinned?: boolean;
+    menuLabel?: string;
+};
+
+// NOTE: the kbars API only serves 1-minute bars, so 1D/1W/1M aggregate a huge
+// payload (a year of TXF ≈ 280k bars / 18MB) — keep the initial range tight
+// enough to load on slow machines without looking dead; infinite scroll pulls older pages.
+const TIMEFRAMES: readonly TimeframeDef[] = [
+    { label: '1m', minutes: 1, days: 3, pinned: true },
+    { label: '5m', minutes: 5, days: 10, pinned: true },
+    { label: '15m', minutes: 15, days: 20, pinned: true },
+    { label: '30m', minutes: 30, days: 30, menuLabel: '30 分' },
+    { label: '60m', minutes: 60, days: 60, pinned: true },
+    { label: '1D', minutes: 1440, days: 240, pinned: true },
+    { label: '1W', minutes: 10080, days: 360, menuLabel: '週線' },
+    { label: '1M', minutes: 43200, days: 360, menuLabel: '月線' },
 ];
 // 美股：同一組週期（index 與台股一致），只有天數不同 — 週末連假多一天的
-// 1 分 K，日 K 由 1 分 K 聚合、kbars 一次 30 天要分段，抓約半年
-const US_TIMEFRAMES: typeof TIMEFRAMES = [
-    { label: '1m', minutes: 1, days: 4 },
-    { label: '5m', minutes: 5, days: 10 },
-    { label: '15m', minutes: 15, days: 20 },
-    { label: '60m', minutes: 60, days: 60 },
-    { label: '1D', minutes: 1440, days: 120 },
+// 1 分 K，日／週／月 K 由 1 分 K 聚合、kbars 一次 30 天要分段
+const US_TIMEFRAMES: readonly TimeframeDef[] = [
+    { label: '1m', minutes: 1, days: 4, pinned: true },
+    { label: '5m', minutes: 5, days: 10, pinned: true },
+    { label: '15m', minutes: 15, days: 20, pinned: true },
+    { label: '30m', minutes: 30, days: 30, menuLabel: '30 分' },
+    { label: '60m', minutes: 60, days: 60, pinned: true },
+    { label: '1D', minutes: 1440, days: 120, pinned: true },
+    { label: '1W', minutes: 10080, days: 180, menuLabel: '週線' },
+    { label: '1M', minutes: 43200, days: 180, menuLabel: '月線' },
 ];
 const DEFAULT_TF_IDX = TIMEFRAMES.findIndex((t) => t.label === DEFAULT_CHART_INTERVAL);
 function timeframeIndex(interval: unknown): number | null {
@@ -217,6 +232,7 @@ const TRADE_MODES: { key: TradeMode; label: string }[] = [
 
 // keep paging until this floor — one page per fetch, spans widen with tf
 const MAX_HISTORY_DAYS = 1095; // ~3 years
+const MAX_MACRO_HISTORY_DAYS = 1825; // ~5 years (1W / 1M)
 
 // 依時間合併兩組 K 棒（同一時間以 b 為準）
 function mergeCandlesByTime(a: Candle[], b: Candle[]): Candle[] {
@@ -287,6 +303,15 @@ export function CandleChart({
     const tfIdx = onIntervalChange
         ? (timeframeIndex(intervalProp) ?? DEFAULT_TF_IDX)
         : localTfIdx;
+    const [tfMenuOpen, setTfMenuOpen] = useState(false);
+    useEffect(() => {
+        if (!tfMenuOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setTfMenuOpen(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [tfMenuOpen]);
     const pickTimeframe = (i: number) => {
         setLocalTfIdx(i);
         const label = TIMEFRAMES[i]?.label;
@@ -1138,15 +1163,17 @@ export function CandleChart({
         };
 
         // ---- older-history paging (TradingView-style infinite scroll) ----
+        const maxHistoryDays =
+            tf.minutes >= 10080 ? MAX_MACRO_HISTORY_DAYS : MAX_HISTORY_DAYS;
         let oldestDay: number = tf.days; // days-ago covered so far
         let fetching = false;
         let dryPages = 0; // consecutive empty pages → assume exhausted
         const loadMore = () => {
             if (fetching || cancelled) return;
             if (loadedKeyRef.current !== loadKey) return;
-            if (dryPages >= 3 || oldestDay >= MAX_HISTORY_DAYS) return;
+            if (dryPages >= 3 || oldestDay >= maxHistoryDays) return;
             fetching = true;
-            const from = Math.min(oldestDay + tf.days, MAX_HISTORY_DAYS);
+            const from = Math.min(oldestDay + tf.days, maxHistoryDays);
             fetchChartHistory(
                 contract,
                 dateStrOffset(from),
@@ -2454,15 +2481,70 @@ export function CandleChart({
             onPointerDownCapture={() => { if (panelService && panelId) panelService.focus(panelId); }}
             onFocusCapture={() => { if (panelService && panelId) panelService.focus(panelId); }}>
             <div className={styles.toolbar}>
-                {TIMEFRAMES.map((t, i) => (
+                {TIMEFRAMES.map((t, i) =>
+                    t.pinned ? (
+                        <button
+                            key={t.label}
+                            className={styles.tfBtn[i === tfIdx ? 'active' : 'normal']}
+                            onClick={() => {
+                                setTfMenuOpen(false);
+                                pickTimeframe(i);
+                            }}
+                        >
+                            {t.label}
+                        </button>
+                    ) : null,
+                )}
+                <div className={styles.tfMenuWrap}>
                     <button
-                        key={t.label}
-                        className={styles.tfBtn[i === tfIdx ? 'active' : 'normal']}
-                        onClick={() => pickTimeframe(i)}
+                        type='button'
+                        className={styles.tfMoreBtn[!tf.pinned ? 'active' : 'normal']}
+                        aria-label='更多週期'
+                        aria-haspopup='menu'
+                        aria-expanded={tfMenuOpen}
+                        title={
+                            !tf.pinned
+                                ? `目前週期：${tf.label}${tf.menuLabel ? `（${tf.menuLabel}）` : ''} — 點擊切換其他週期`
+                                : '更多週期（30m、週線 1W、月線 1M）'
+                        }
+                        onClick={() => setTfMenuOpen((o) => !o)}
                     >
-                        {t.label}
+                        {!tf.pinned && <span>{tf.label}</span>}
+                        <ChevronDown size={11} />
                     </button>
-                ))}
+                    {tfMenuOpen && (
+                        <>
+                            <div
+                                className={styles.tfMenuBackdrop}
+                                onClick={() => setTfMenuOpen(false)}
+                            />
+                            <div className={styles.tfMenu} role='menu' aria-label='更多週期'>
+                                {TIMEFRAMES.map((t, i) =>
+                                    t.pinned ? null : (
+                                        <button
+                                            key={t.label}
+                                            type='button'
+                                            role='menuitemradio'
+                                            aria-checked={i === tfIdx}
+                                            className={
+                                                styles.tfMenuItem[
+                                                    i === tfIdx ? 'active' : 'normal'
+                                                ]
+                                            }
+                                            onClick={() => {
+                                                pickTimeframe(i);
+                                                setTfMenuOpen(false);
+                                            }}
+                                        >
+                                            <span className={styles.tfMenuCode}>{t.label}</span>
+                                            <span className={styles.tfMenuName}>{t.menuLabel}</span>
+                                        </button>
+                                    ),
+                                )}
+                            </div>
+                        </>
+                    )}
+                </div>
                 {(canDayOnly || isUs) && (
                     // 單一切換鈕 — 工具列寬度吃緊，不另開「全盤」鈕與分隔線，
                     // 窄面板才不會提早折行。台股期選：亮＝僅日盤；美股沿用同一
@@ -2606,7 +2688,7 @@ export function CandleChart({
                     <IndicatorSettingsModal
                         inst={settingsInst}
                         timeframes={TIMEFRAMES.map((t) => ({
-                            label: t.label,
+                            label: t.menuLabel ? `${t.label}（${t.menuLabel}）` : t.label,
                             minutes: t.minutes,
                         }))}
                         onPatch={(patch) =>

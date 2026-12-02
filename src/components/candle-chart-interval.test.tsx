@@ -57,8 +57,14 @@ function mount(props: any) {
     return r;
 }
 const setNow = (s: string) => vi.setSystemTime(new Date(`${s}+08:00`));
+const text = (n: ReactTestRenderer['root']): string =>
+    n.children.map((c) => (typeof c === 'string' ? c : text(c))).join('');
 const btn = (r: ReactTestRenderer, label: string) =>
     r.root.findAll((n) => n.type === 'button' && n.children.join('') === label);
+const moreBtn = (r: ReactTestRenderer) =>
+    r.root.find((n) => n.type === 'button' && n.props['aria-label'] === '更多週期');
+const menuItem = (r: ReactTestRenderer, code: string) =>
+    r.root.findAll((n) => n.type === 'button' && n.props.role === 'menuitemradio' && text(n).includes(code));
 
 
 beforeEach(() => {
@@ -135,5 +141,43 @@ describe('CandleChart interval persistence (#331)', () => {
         act(() => btn(r, '1m')[0]!.props.onClick());
         await flush();
         expect(fromDays().at(-1)).toBe(dateStrOffset(3));
+    });
+
+    it('picks 30m, 1W, and 1M from the dropdown menu and reflects active selection on the trigger', async () => {
+        setNow('2026-09-25T20:00:00');
+        fetchMock.mockResolvedValue(BARS);
+        const onChange = vi.fn();
+        const r = mount({ contract: { ...stk }, interval: '5m', onIntervalChange: onChange });
+        await flush();
+        expect(moreBtn(r).props['aria-expanded']).toBe(false);
+
+        act(() => moreBtn(r).props.onClick());
+        expect(moreBtn(r).props['aria-expanded']).toBe(true);
+        expect(menuItem(r, '30m')).toHaveLength(1);
+        expect(menuItem(r, '1W')).toHaveLength(1);
+        expect(menuItem(r, '1M')).toHaveLength(1);
+
+        act(() => menuItem(r, '1W')[0]!.props.onClick());
+        expect(onChange).toHaveBeenCalledWith('1W');
+        expect(moreBtn(r).props['aria-expanded']).toBe(false);
+
+        act(() => r.update(createElement(CandleChart, { contract: { ...stk }, interval: '1W', onIntervalChange: onChange } as any)));
+        await flush();
+        expect(fromDays().at(-1)).toBe(dateStrOffset(360));
+        expect(text(moreBtn(r))).toContain('1W');
+
+        act(() => moreBtn(r).props.onClick());
+        act(() => menuItem(r, '30m')[0]!.props.onClick());
+        expect(onChange).toHaveBeenCalledWith('30m');
+        act(() => r.update(createElement(CandleChart, { contract: { ...stk }, interval: '30m', onIntervalChange: onChange } as any)));
+        await flush();
+        expect(fromDays().at(-1)).toBe(dateStrOffset(30));
+
+        act(() => moreBtn(r).props.onClick());
+        act(() => menuItem(r, '1M')[0]!.props.onClick());
+        expect(onChange).toHaveBeenCalledWith('1M');
+        act(() => r.update(createElement(CandleChart, { contract: { ...stk }, interval: '1M', onIntervalChange: onChange } as any)));
+        await flush();
+        expect(fromDays().at(-1)).toBe(dateStrOffset(360));
     });
 });

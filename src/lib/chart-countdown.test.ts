@@ -88,6 +88,26 @@ describe('barCloseCountdown', () => {
         });
         expect(res).toEqual({ remainingSec: 3.5 * 3600, text: '03:30:00' });
     });
+
+    it('hides countdown for weekly (1W) and monthly (1M) bars', () => {
+        const now = wallClockToUtc('2026-11-27T10:00:00');
+        expect(
+            barCloseCountdown({
+                lastBar: { time: wallClockToUtc('2026-11-23T00:00:00'), open: 100, close: 103 },
+                tfMinutes: 10080,
+                kind: 'STK',
+                now,
+            }),
+        ).toBeNull();
+        expect(
+            barCloseCountdown({
+                lastBar: { time: wallClockToUtc('2026-11-01T00:00:00'), open: 100, close: 103 },
+                tfMinutes: 43200,
+                kind: 'STK',
+                now,
+            }),
+        ).toBeNull();
+    });
 });
 
 describe('BarCountdownLayer', () => {

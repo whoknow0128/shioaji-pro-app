@@ -130,7 +130,7 @@ whole visible layout as one JSON document, described by
   288 is the stored precision), `panels[]` with `id`, `type`, `x`, `y`, `w`,
   `h`, optional `pin` (contract code), `link_group` (flash panels only) and
   `settings`, plus optional `link_groups`. Rows are 30 px. Settings in v1:
-  chart `interval` (`1m`/`5m`/`15m`/`60m`/`1D`), `session`
+  chart `interval` (`1m`/`5m`/`15m`/`30m`/`60m`/`1D`/`1W`/`1M`), `session`
   (`all`/`day`/`ext`), `ohlc`, `high_low`; intraday `session`
   (`auto`/`day`/`night`/`ext`). `day` and `night` apply to TAIFEX futures and
   options; `ext` adds US pre-market and after-hours (live trades only; US

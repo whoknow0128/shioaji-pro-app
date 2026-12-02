@@ -84,6 +84,46 @@ describe('aggregate close-label-right', () => {
         expect(bars[0]!.time).toBe(t('2026-08-12T00:00:00'));
     });
 
+    it('30m aggregates stock 09:01-13:30 into 9 half-hour bars ending 13:30', () => {
+        const bars = aggregate(
+            minBars('2026-08-12T09:00:00', '2026-08-12T13:30:00'),
+            30,
+        );
+        expect(bars).toHaveLength(9);
+        expect(bars[0]!.time).toBe(t('2026-08-12T09:30:00'));
+        expect(bars[bars.length - 1]!.time).toBe(t('2026-08-12T13:30:00'));
+        expect(bars.every((b) => b.volume === 300)).toBe(true);
+    });
+
+    it('weekly aligns bars to Monday 00:00 across week boundaries', () => {
+        const mon = minBars('2026-08-10T09:00:00', '2026-08-10T09:02:00');
+        const fri = minBars('2026-08-14T13:28:00', '2026-08-14T13:30:00');
+        const nextMon = minBars('2026-08-17T09:00:00', '2026-08-17T09:02:00');
+        const bars = aggregate([...mon, ...fri, ...nextMon], 10080);
+        expect(bars.map((b) => b.time)).toEqual([
+            t('2026-08-10T00:00:00'),
+            t('2026-08-17T00:00:00'),
+        ]);
+        expect(bars[0]!.volume).toBe(40);
+        expect(bars[1]!.volume).toBe(20);
+    });
+
+    it('monthly aligns bars to the 1st of each calendar month regardless of month length', () => {
+        const febStart = minBars('2026-02-02T09:00:00', '2026-02-02T09:02:00');
+        const febEnd = minBars('2026-02-27T13:28:00', '2026-02-27T13:30:00');
+        const mar = minBars('2026-03-02T09:00:00', '2026-03-02T09:02:00');
+        const apr = minBars('2026-04-01T09:00:00', '2026-04-01T09:02:00');
+        const bars = aggregate([...febStart, ...febEnd, ...mar, ...apr], 43200);
+        expect(bars.map((b) => b.time)).toEqual([
+            t('2026-02-01T00:00:00'),
+            t('2026-03-01T00:00:00'),
+            t('2026-04-01T00:00:00'),
+        ]);
+        expect(bars[0]!.volume).toBe(40);
+        expect(bars[1]!.volume).toBe(20);
+        expect(bars[2]!.volume).toBe(20);
+    });
+
     it('1-minute passthrough unchanged', () => {
         const src = minBars('2026-08-12T09:00:00', '2026-08-12T09:03:00');
         expect(aggregate(src, 1)).toBe(src);

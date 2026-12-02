@@ -61,6 +61,9 @@ export function barCloseCountdown(
     const w = sessionWindowFor(kind, now);
     const inSession = now >= w.start && now < w.end;
 
+    // 週／月 K 跨多交易日且無假日表，不顯示倒數以免誤導
+    if (tfMinutes > 1440) return null;
+
     if (tfMinutes >= 1440) {
         if (!inSession) return null;
         if (!clampEnd && !w.night) return null;

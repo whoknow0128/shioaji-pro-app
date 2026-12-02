@@ -20,7 +20,7 @@ describe('US minute labels', () => {
     });
     it('matches aggregate() for the labels history uses', () => {
         const labels = [hm(9, 31), hm(9, 35), hm(9, 36), hm(10, 0), hm(10, 1), hm(16, 0)];
-        for (const minutes of [1, 5, 60, 1440]) {
+        for (const minutes of [1, 5, 30, 60, 1440, 10080, 43200]) {
             const agg = aggregate(labels.map((time) => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 1 })), minutes);
             const times = new Set(agg.map((b) => b.time));
             for (const l of labels) expect(times.has(barTimeOfLabel(l, minutes))).toBe(true);
@@ -41,8 +41,12 @@ describe('TW candle buckets stay as main', () => {
         expect(candleBarTime('FUT', hm(13, 46, 10), 1)).toBe(hm(13, 47));
         expect(candleBarTime('FUT', hm(13, 46, 10), 5)).toBe(hm(13, 50));
     });
-    it('daily bars follow the trade time (main)', () => {
+    it('daily, weekly, and monthly bars follow calendar buckets (main)', () => {
         expect(candleBarTime('FUT', hm(23, 59, 30), 1440)).toBe(D);
+        // 2026-11-18 is Wednesday -> week starts Monday 2026-11-16
+        expect(candleBarTime('STK', hm(10, 0, 0), 10080)).toBe(Date.UTC(2026, 10, 16) / 1000);
+        // month starts 2026-11-01
+        expect(candleBarTime('STK', hm(10, 0, 0), 43200)).toBe(Date.UTC(2026, 10, 1) / 1000);
     });
 });
 

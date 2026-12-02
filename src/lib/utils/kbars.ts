@@ -43,26 +43,34 @@ export function kbarsToCandles(k: KBars): Candle[] {
     return out;
 }
 
-// Aggregate 1-minute candles into N-minute or daily bars.
+/** 日／週／月等跨日週期（minutes >= 1440）的 K 棒時間桶（牆鐘編碼秒數） */
+export function macroBucketTime(timeSec: number, minutes: number): number {
+    if (minutes >= 43200) {
+        const d = new Date(timeSec * 1000);
+        return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
+    }
+    if (minutes >= 10080) {
+        // Epoch (1970-01-01) is Thursday. Shift by 4 days to align to Monday.
+        return Math.floor((timeSec - 4 * 86400) / 604800) * 604800 + 4 * 86400;
+    }
+    return Math.floor(timeSec / 86400) * 86400;
+}
+
+// Aggregate 1-minute candles into N-minute, daily, weekly, or monthly bars.
 // 1 分 K 是 close-label-right（label 08:46 = 08:45:00–08:45:59 成交），
 // N 分 K 必須沿用同一慣例：ceil 到桶的收盤 label（5 分 K = 08:50、
 // 08:55…13:45，08:50 那根 = label 08:46–08:50）。floor 會整體早移
-// 一分鐘且開盤桶只剩 4 根。日 K 維持日曆日。
+// 一分鐘且開盤桶只剩 4 根。日 K 維持日曆日、週 K 對齊週一、月 K 對齊每月 1 日。
 export function aggregate(candles: Candle[], minutes: number): Candle[] {
     if (minutes <= 1) return candles;
     const out: Candle[] = [];
     let cur: Candle | null = null;
     const bucketSec = minutes * 60;
     for (const c of candles) {
-        let bucket: number;
-        if (minutes >= 10080) { // Weekly
-            // Epoch (1970-01-01) is Thursday. Shift by 4 days to align to Monday.
-            bucket = Math.floor((c.time - 4 * 86400) / 604800) * 604800 + 4 * 86400;
-        } else if (minutes >= 1440) { // Daily
-            bucket = Math.floor(c.time / 86400) * 86400;
-        } else { // Intraday
-            bucket = Math.ceil(c.time / bucketSec) * bucketSec;
-        }
+        const bucket =
+            minutes >= 1440
+                ? macroBucketTime(c.time, minutes)
+                : Math.ceil(c.time / bucketSec) * bucketSec;
         if (!cur || cur.time !== bucket) {
             if (cur) out.push(cur);
             cur = { ...c, time: bucket };
