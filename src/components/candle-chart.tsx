@@ -1444,7 +1444,12 @@ export function CandleChart({
             let out: Record<string, IndicatorPoint[]>;
             let boxOut: Record<string, PriceZone[]> | null = null;
             try {
-                out = def.compute(bars, params);
+                out = def.compute(bars, params, {
+                    securityType: contract.security_type,
+                    region: contract.region,
+                    supportsSessionSplit: supportsSessionSplit(contract),
+                    tfMinutes: tf.minutes,
+                });
                 boxOut = def.computeBoxes
                     ? def.computeBoxes(bars, params, rawRef.current, tf.minutes)
                     : null;

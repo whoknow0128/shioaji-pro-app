@@ -135,16 +135,54 @@ export function bollinger(
     return { mid, upper, lower };
 }
 
-// VWAP resets at each trading day boundary
-export function vwap(bars: Candle[]): IndicatorPoint[] {
+export const VWAP_MODE_TRADING_DAY = 0;
+export const VWAP_MODE_SESSION_SPLIT = 1;
+export const VWAP_MODE_CALENDAR_DAY = 2;
+
+export interface VwapOptions {
+    /** 0=交易日(期選15:00), 1=分盤(15:00/08:45), 2=日曆日(00:00) */
+    mode?: number;
+    /** 台股期貨／選擇權（含夜盤商品）才套用 15:00／分盤重置 */
+    hasNightSession?: boolean;
+    /** 08:45–13:45/15:00–05:00 標準期選為 true；黃金/匯率/原油等長日盤為 false */
+    supportsSessionSplit?: boolean;
+    /** 目前 K 線週期（分鐘）；日線以上維持一日一點 */
+    tfMinutes?: number;
+}
+
+function vwapBucketKey(time: number, opts: VwapOptions): number {
+    const mode = opts.mode ?? VWAP_MODE_TRADING_DAY;
+    if (
+        !opts.hasNightSession ||
+        mode === VWAP_MODE_CALENDAR_DAY ||
+        (opts.tfMinutes !== undefined && opts.tfMinutes >= 1440)
+    ) {
+        return Math.floor(time / 86400);
+    }
+    const standardNight = opts.supportsSessionSplit !== false;
+    if (mode === VWAP_MODE_SESSION_SPLIT) {
+        const d0 = Math.floor(time / 86400);
+        const tod = time - d0 * 86400;
+        const nightCut = (standardNight ? 14.5 : 17) * 3600;
+        if (tod <= 6.5 * 3600) return (d0 - 1) * 2 + 1;
+        if (tod <= nightCut) return d0 * 2;
+        return d0 * 2 + 1;
+    }
+    // 期貨交易日：標準台指/個股期以 15:00 夜盤開盤起算次一交易日（長日盤商品以 17:00 為界）
+    const resetHour = standardNight ? 15 : 17;
+    return Math.floor((time - resetHour * 3600) / 86400);
+}
+
+// VWAP resets at each trading day / session boundary
+export function vwap(bars: Candle[], opts: VwapOptions = {}): IndicatorPoint[] {
     const out: IndicatorPoint[] = [];
     let pv = 0;
     let vol = 0;
-    let day = -1;
+    let bucket = -Infinity;
     for (const b of bars) {
-        const d = Math.floor(b.time / 86400);
-        if (d !== day) {
-            day = d;
+        const key = vwapBucketKey(b.time, opts);
+        if (key !== bucket) {
+            bucket = key;
             pv = 0;
             vol = 0;
         }

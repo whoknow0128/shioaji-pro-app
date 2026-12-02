@@ -22,6 +22,11 @@ import {
     outputStyle,
 } from './indicator-defs';
 import type { IndicatorPoint } from './indicators';
+import {
+    hasNightSession,
+    supportsSessionSplit,
+    type SessionContractLike,
+} from './intraday-session';
 import type { ChartColors } from './theme-store';
 import type { Candle } from './types/market';
 
@@ -37,6 +42,7 @@ export function renderIndicatorSeries(
     bars: Candle[],
     tfMinutes: number,
     colors: ChartColors,
+    contract?: SessionContractLike & { region?: string },
 ): IndicatorLegendItem[] {
     const legend: IndicatorLegendItem[] = [];
     if (bars.length === 0) return legend;
@@ -59,7 +65,14 @@ export function renderIndicatorSeries(
         }
         let out: Record<string, IndicatorPoint[]>;
         try {
-            out = def.compute(bars, params);
+            out = def.compute(bars, params, {
+                securityType: contract?.security_type,
+                region: contract?.region,
+                supportsSessionSplit: contract
+                    ? hasNightSession(contract.security_type) && supportsSessionSplit(contract)
+                    : undefined,
+                tfMinutes,
+            });
         } catch {
             continue; // 壞參數/壞自訂碼不能拖垮圖表
         }

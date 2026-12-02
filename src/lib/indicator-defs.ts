@@ -30,6 +30,7 @@ import {
     type IndicatorPoint,
 } from './indicators';
 import { computeFvgGaps, type PriceZone } from './fvg-gap';
+import type { Region, SecurityType } from './types/contract';
 import type { Candle } from './types/market';
 
 export type OutputKind = 'line' | 'dashed' | 'histogram' | 'points' | 'band' | 'boxes';
@@ -57,6 +58,13 @@ export interface OutputDef {
     border?: 'solid' | 'dashed';
 }
 
+export interface IndicatorComputeContext {
+    securityType?: SecurityType;
+    region?: Region | string;
+    supportsSessionSplit?: boolean;
+    tfMinutes?: number;
+}
+
 export interface IndicatorDef {
     type: string;
     label: string; // list label, e.g. "MA 移動平均"
@@ -71,6 +79,7 @@ export interface IndicatorDef {
     compute: (
         bars: Candle[],
         p: Record<string, number>,
+        ctx?: IndicatorComputeContext,
     ) => Record<string, IndicatorPoint[]>;
     computeBoxes?: (
         bars: Candle[],
@@ -196,14 +205,34 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
         type: 'vwap',
         label: 'VWAP 成交量加權均價',
         short: 'VWAP',
-        desc: '當日成交量加權平均價，日內交易基準線',
+        desc: '當日成交量加權平均價，日內交易基準線（期選預設依 15:00 交易日重算）',
         aliases: ['vwap', 'volume weighted', '均價線'],
         category: 'overlay',
-        params: [],
+        params: [
+            {
+                key: 'mode',
+                label: '重置基準 (期選)',
+                def: 0,
+                options: [
+                    { value: 0, label: '交易日 (15:00 重算)' },
+                    { value: 1, label: '分盤 (15:00 / 08:45 重算)' },
+                    { value: 2, label: '日曆日 (00:00 重算)' },
+                ],
+            },
+        ],
         outputs: [
             { key: 'line', label: 'VWAP', kind: 'line', color: '#f5f7fa', width: 2 },
         ],
-        compute: (b) => ({ line: vwap(b) }),
+        compute: (b, p, ctx) => ({
+            line: vwap(b, {
+                mode: p.mode,
+                hasNightSession:
+                    ctx?.region !== 'US' &&
+                    (ctx?.securityType === 'FUT' || ctx?.securityType === 'OPT'),
+                supportsSessionSplit: ctx?.supportsSessionSplit,
+                tfMinutes: ctx?.tfMinutes,
+            }),
+        }),
     },
     {
         type: 'sar',
@@ -676,6 +705,10 @@ export function colorWithOpacity(hex: string, opacity: number): string {
 export function instanceLabel(inst: IndicatorInstance): string {
     const def = DEF_BY_TYPE.get(inst.type);
     if (!def) return inst.type;
+    if (def.type === 'vwap') {
+        const mode = inst.params.mode ?? def.params[0]?.def ?? 0;
+        return mode === 1 ? 'VWAP(分盤)' : mode === 2 ? 'VWAP(日曆)' : 'VWAP';
+    }
     const args = def.params.map((p) => inst.params[p.key] ?? p.def);
     return args.length > 0 ? `${def.short}(${args.join(',')})` : def.short;
 }
