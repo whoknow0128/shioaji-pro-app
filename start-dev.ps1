@@ -1,5 +1,22 @@
 ﻿# Shioaji Pro App — 一鍵啟動開發服務腳本 (Windows PowerShell 5.1+)
+# 用法：start-dev.bat [-NoOpen | --no-open | -NoBrowser]
+param(
+    [Alias("NoBrowser")]
+    [switch]$NoOpen,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$ExtraArgs
+)
 $ErrorActionPreference = "Stop"
+if ($ExtraArgs) {
+    foreach ($arg in $ExtraArgs) {
+        if ($arg -in @("--no-open", "-no-open", "/no-open", "--no-browser", "-no-browser")) {
+            $NoOpen = $true
+        } else {
+            Write-Host "[✗] 不支援的參數：$arg（可用參數：-NoOpen / --no-open / -NoBrowser）" -ForegroundColor Red
+            exit 2
+        }
+    }
+}
 if ($PSScriptRoot) { Set-Location $PSScriptRoot } else { Set-Location (Get-Location) }
 $ScriptDir = (Get-Location).Path
 
@@ -595,60 +612,68 @@ if ($needStart) {
     }
 }
 
-# 2. 檢查並啟動前端 Vite 開發伺服器 (Port 5173)，以獨立視窗開啟
-$appBrowser = Find-AppBrowser
+# 2. 檢查並啟動前端 Vite 開發伺服器 (Port 5173)，預設以獨立視窗開啟（可透過 -NoOpen / --no-open 略過）
+$appBrowser = if (-not $NoOpen) { Find-AppBrowser } else { $null }
 $webListening = Get-NetTCPConnection -LocalPort $WebPort -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -gt 0 }
 if ($webListening) {
     $webPid = ($webListening | Select-Object -First 1).OwningProcess
     Write-Host "[✓] 前端 Vite 伺服器已在 $WebUrl 運行中 (PID: $webPid)" -ForegroundColor Green
-    Write-Host "[*] 正在開啟視窗: $WebUrl" -ForegroundColor Cyan
-    Open-TerminalWindow -Url $WebUrl -BrowserPath $appBrowser
+    if ($NoOpen) {
+        Write-Host "[*] 已停用自動開啟瀏覽器，請自行開啟: $WebUrl" -ForegroundColor Cyan
+    } else {
+        Write-Host "[*] 正在開啟視窗: $WebUrl" -ForegroundColor Cyan
+        Open-TerminalWindow -Url $WebUrl -BrowserPath $appBrowser
+    }
 } else {
     Write-Host "[*] 正在啟動前端 Vite 開發伺服器 ($WebUrl)..." -ForegroundColor Yellow
-    # 等待 5173 就緒後以獨立視窗打開（使用同行程 STA Runspace 避免 Start-Job 隱藏視窗）
-    $rs = [runspacefactory]::CreateRunspace()
-    $rs.ApartmentState = "STA"
-    $rs.ThreadOptions = "ReuseThread"
-    $rs.Open()
-    $ps = [powershell]::Create()
-    $ps.Runspace = $rs
-    [void]$ps.AddScript({
-        param($url, $port, $browser)
-        $readyWeb = $false
-        for ($i = 0; $i -lt 120; $i++) {
-            $tcp = $null
-            try {
-                $tcp = New-Object System.Net.Sockets.TcpClient
-                $iar = $tcp.BeginConnect("127.0.0.1", $port, $null, $null)
-                if ($iar.AsyncWaitHandle.WaitOne(250, $false) -and $tcp.Connected) {
-                    $tcp.EndConnect($iar)
-                    $readyWeb = $true
-                    break
+    if ($NoOpen) {
+        Write-Host "[*] 已停用自動開啟瀏覽器，啟動完成後請自行開啟: $WebUrl" -ForegroundColor Cyan
+    } else {
+        # 等待 5173 就緒後以獨立視窗打開（使用同行程 STA Runspace 避免 Start-Job 隱藏視窗）
+        $rs = [runspacefactory]::CreateRunspace()
+        $rs.ApartmentState = "STA"
+        $rs.ThreadOptions = "ReuseThread"
+        $rs.Open()
+        $ps = [powershell]::Create()
+        $ps.Runspace = $rs
+        [void]$ps.AddScript({
+            param($url, $port, $browser)
+            $readyWeb = $false
+            for ($i = 0; $i -lt 120; $i++) {
+                $tcp = $null
+                try {
+                    $tcp = New-Object System.Net.Sockets.TcpClient
+                    $iar = $tcp.BeginConnect("127.0.0.1", $port, $null, $null)
+                    if ($iar.AsyncWaitHandle.WaitOne(250, $false) -and $tcp.Connected) {
+                        $tcp.EndConnect($iar)
+                        $readyWeb = $true
+                        break
+                    }
+                } catch {}
+                finally {
+                    if ($tcp) { $tcp.Dispose() }
                 }
-            } catch {}
-            finally {
-                if ($tcp) { $tcp.Dispose() }
+                Start-Sleep -Milliseconds 250
             }
-            Start-Sleep -Milliseconds 250
-        }
-        if ($readyWeb) {
-            try {
-                $shell = New-Object -ComObject Shell.Application
+            if ($readyWeb) {
+                try {
+                    $shell = New-Object -ComObject Shell.Application
+                    if ($browser) {
+                        $shell.ShellExecute($browser, "--app=$url", "", "open", 1)
+                    } else {
+                        $shell.ShellExecute($url, "", "", "open", 1)
+                    }
+                    return
+                } catch {}
                 if ($browser) {
-                    $shell.ShellExecute($browser, "--app=$url", "", "open", 1)
+                    Start-Process -FilePath $browser -ArgumentList "--app=$url" -WindowStyle Normal
                 } else {
-                    $shell.ShellExecute($url, "", "", "open", 1)
+                    Start-Process $url -WindowStyle Normal
                 }
-                return
-            } catch {}
-            if ($browser) {
-                Start-Process -FilePath $browser -ArgumentList "--app=$url" -WindowStyle Normal
-            } else {
-                Start-Process $url -WindowStyle Normal
             }
-        }
-    }).AddArgument($WebUrl).AddArgument($WebPort).AddArgument($appBrowser)
-    [void]$ps.BeginInvoke()
+        }).AddArgument($WebUrl).AddArgument($WebPort).AddArgument($appBrowser)
+        [void]$ps.BeginInvoke()
+    }
 
     # 在當前視窗執行 pnpm dev (按 Ctrl+C 可停止前端)
     pnpm dev
