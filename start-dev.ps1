@@ -468,6 +468,117 @@ if ($needCliInstall) {
     Write-Host "[✓] Shioaji API 與 CLI 已就緒。" -ForegroundColor Green
 }
 
+function Read-EnvValue([string]$EnvPath, [string]$Key) {
+    $envVal = [Environment]::GetEnvironmentVariable($Key)
+    if ($envVal) { return $envVal }
+    if (-not (Test-Path -LiteralPath $EnvPath)) { return "" }
+    foreach ($raw in (Get-Content -LiteralPath $EnvPath -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+        $line = $raw.Trim()
+        if (-not $line -or $line.StartsWith('#') -or ($line -notmatch '=')) { continue }
+        $parts = $line.Split('=', 2)
+        if ($parts[0].Trim() -ne $Key) { continue }
+        $v = $parts[1].Trim()
+        if ($v.Length -ge 2 -and (($v.StartsWith('"') -and $v.EndsWith('"')) -or ($v.StartsWith("'") -and $v.EndsWith("'")))) {
+            $v = $v.Substring(1, $v.Length - 2)
+        }
+        return $v
+    }
+    return ""
+}
+
+function Warn-EnvCaIssues([string]$EnvPath) {
+    $prodVal = (Read-EnvValue $EnvPath "SJ_PRODUCTION").ToLowerInvariant()
+    if ($prodVal -notin @("true", "1", "yes")) { return }
+
+    $caPath = Read-EnvValue $EnvPath "SJ_CA_PATH"
+    $caPasswd = Read-EnvValue $EnvPath "SJ_CA_PASSWD"
+    if (-not $caPath) {
+        Write-Host "[!] 提醒：.env 已設定 SJ_PRODUCTION=true（正式環境），但尚未設定 SJ_CA_PATH。若僅看盤可忽略；正式環境實單下單將會失敗（CA not activated）。" -ForegroundColor Yellow
+        return
+    }
+    $resolvedPath = if ([System.IO.Path]::IsPathRooted($caPath)) { $caPath } else { Join-Path $ScriptDir $caPath }
+    if (-not (Test-Path -LiteralPath $resolvedPath -PathType Leaf -ErrorAction SilentlyContinue)) {
+        Write-Host "[!] 提醒：找不到 CA 憑證檔案（$caPath）。若僅看盤可忽略；正式環境實單下單將會失敗（CA not activated）。" -ForegroundColor Yellow
+    }
+    if (-not $caPasswd) {
+        Write-Host "[!] 提醒：已設定 SJ_CA_PATH，但尚未設定 SJ_CA_PASSWD。若僅看盤可忽略；CA 可能無法啟用。" -ForegroundColor Yellow
+    }
+}
+
+function Get-LatestCaLogReason([int]$Port) {
+    $logDir = Join-Path $env:USERPROFILE ".shioaji\logs\server-$Port"
+    $latest = Get-ChildItem -Path $logDir -Filter "server.*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $latest) { return "" }
+    try {
+        $tail = (Get-Content -LiteralPath $latest.FullName -Tail 40 -ErrorAction SilentlyContinue) -join "`n"
+        $m = [regex]::Matches($tail, 'Failed to activate CA certificate:\s*([^\r\n]+)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($m.Count -gt 0) { return $m[$m.Count - 1].Groups[1].Value.Trim() }
+    } catch {}
+    return ""
+}
+
+function Warn-RunningCaStatus {
+    try {
+        $info = Invoke-RestMethod -Uri $InfoUrl -TimeoutSec 2 -ErrorAction Stop
+        if ($info.simulation -ne $false) { return }
+    } catch { return }
+
+    $health = $null
+    try { $health = Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 2 -ErrorAction SilentlyContinue } catch {}
+
+    $pidVal = ""
+    try {
+        $accounts = Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/v1/auth/accounts" -TimeoutSec 2 -ErrorAction Stop
+        if ($accounts -and $accounts.Count -gt 0 -and $accounts[0].person_id) {
+            $pidVal = [string]$accounts[0].person_id
+        }
+    } catch {}
+
+    if ($pidVal) {
+        $caUrl = "http://127.0.0.1:$ApiPort/api/v1/auth/ca_expiretime?person_id=$([Uri]::EscapeDataString($pidVal))"
+        try {
+            $ca = Invoke-RestMethod -Uri $caUrl -TimeoutSec 2 -ErrorAction Stop
+            $expRaw = [string]$ca.expire_time
+            $expDate = if ($expRaw.Length -ge 10) { $expRaw.Substring(0, 10) } else { $expRaw }
+            $expired = [bool]($health -and $health.ca_expired)
+            $days = if ($health -and $null -ne $health.ca_expires_in_days) { [int]$health.ca_expires_in_days } else { $null }
+            if ($expRaw) {
+                try {
+                    $dt = [DateTimeOffset]::Parse($expRaw)
+                    if ($dt -le [DateTimeOffset]::Now) { $expired = $true }
+                    if ($null -eq $days) { $days = [int][Math]::Floor(($dt - [DateTimeOffset]::Now).TotalDays) }
+                } catch {}
+            }
+            if ($expired) {
+                $suffix = if ($expDate) { "（到期日：$expDate）" } else { "" }
+                Write-Host "[!] 提醒：正式環境 CA 憑證已過期$suffix，僅看盤不受影響，實單下單將會被拒。" -ForegroundColor Yellow
+            } elseif ($null -ne $days -and $days -le 30) {
+                $suffix = if ($expDate) { "（到期日：$expDate）" } else { "" }
+                Write-Host "[!] 提醒：正式環境 CA 憑證將於 $days 天後到期$suffix，請留意更新。" -ForegroundColor Yellow
+            } else {
+                $suffix = if ($expDate) { "（有效至 $expDate）" } else { "" }
+                Write-Host "[✓] 正式環境 CA 憑證已啟用$suffix。" -ForegroundColor Green
+            }
+            return
+        } catch {
+            $statusCode = $null
+            try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
+            if ($statusCode -eq 400) {
+                $reason = Get-LatestCaLogReason $ApiPort
+                $detail = if ($reason) { "（原因：$reason）" } else { "" }
+                Write-Host "[!] 提醒：目前為正式環境，但 CA 憑證尚未啟用$detail（僅看盤不受影響，實單下單會回 400）。" -ForegroundColor Yellow
+                return
+            }
+        }
+    }
+
+    if ($health -and $health.ca_expired -eq $true) {
+        Write-Host "[!] 提醒：正式環境 CA 憑證已過期，僅看盤不受影響，實單下單將會被拒。" -ForegroundColor Yellow
+    } elseif ($health -and $null -ne $health.ca_expires_in_days -and [int]$health.ca_expires_in_days -le 30) {
+        Write-Host "[!] 提醒：正式環境 CA 憑證將於 $([int]$health.ca_expires_in_days) 天後到期，請留意更新。" -ForegroundColor Yellow
+    }
+}
+
 $EnvFile = Join-Path $ScriptDir ".env"
 $EnvExampleFile = Join-Path $ScriptDir ".env.example"
 if (-not (Test-Path $EnvFile) -and (Test-Path $EnvExampleFile)) {
@@ -506,6 +617,7 @@ if ($apiListen) {
     if ($healthy) {
         $verNote = if ($actualVersionRaw) { "v$actualVersionRaw, " } else { "" }
         Write-Host "[✓] Shioaji API Server 已在 127.0.0.1:$ApiPort 健康運行中 ($($verNote)PID: $listenPid)" -ForegroundColor Green
+        Warn-RunningCaStatus
         $needStart = $false
     } elseif (-not $isCliServer) {
         $ownerLabel = if ($isDesktopSidecar) { "Shioaji Pro 桌面版 ($procPath)" } else { "$procName ($procPath)" }
@@ -543,6 +655,7 @@ if ($needStart) {
         Write-Host "[!] 偵測到 .env 尚未設定有效的 SJ_API_KEY / SJ_SEC_KEY，請先編輯 .env 填入你的金鑰後再重新執行。" -ForegroundColor Yellow
         exit 1
     }
+    Warn-EnvCaIssues $EnvFile
 
     if ($ExpectedVersion) {
         $cliVer = Get-CliShioajiVersion
@@ -598,6 +711,7 @@ if ($needStart) {
     if ($ready) {
         $verText = if ($startedVer) { " (v$startedVer)" } else { "" }
         Write-Host "[✓] Shioaji API Server 啟動成功且連線健康$verText！" -ForegroundColor Green
+        Warn-RunningCaStatus
     } else {
         Write-Host "[✗] Shioaji API Server 啟動失敗或健康檢查未通過，請檢查 .env 憑證與金鑰設定。" -ForegroundColor Red
         $logDir = Join-Path $env:USERPROFILE ".shioaji\logs\server-$ApiPort"

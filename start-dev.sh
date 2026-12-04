@@ -841,6 +841,165 @@ env_has_receive_window() {
     tr -d '\r' < "$env_file" | grep -Eq '^SJ_RECEIVE_WINDOW=[^[:space:]#]+'
 }
 
+read_env_value() {
+    local env_file="$1"
+    local target_key="$2"
+    local py_cmd="${PYTHON_EXE:-$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)}"
+    [[ -n "$py_cmd" ]] || return 0
+    "$py_cmd" -c "import os, sys
+env_file, key = sys.argv[1], sys.argv[2]
+val = os.environ.get(key)
+if val is not None and val != '':
+    print(val)
+    sys.exit(0)
+if not os.path.isfile(env_file):
+    sys.exit(0)
+with open(env_file, 'r', encoding='utf-8', errors='replace') as f:
+    for raw in f:
+        line = raw.rstrip('\r\n').strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        k, v = line.split('=', 1)
+        if k.strip() != key:
+            continue
+        v = v.strip()
+        if len(v) >= 2 and ((v[0] == v[-1] == '\"') or (v[0] == v[-1] == \"'\")):
+            v = v[1:-1]
+        print(v)
+        break" "$env_file" "$target_key" 2>/dev/null || true
+}
+
+warn_env_ca_issues() {
+    local env_file="$1"
+    local prod_val ca_path ca_passwd
+    prod_val="$(read_env_value "$env_file" "SJ_PRODUCTION")"
+    case "${prod_val,,}" in
+        true|1|yes) ;;
+        *) return 0 ;;
+    esac
+
+    ca_path="$(read_env_value "$env_file" "SJ_CA_PATH")"
+    ca_passwd="$(read_env_value "$env_file" "SJ_CA_PASSWD")"
+
+    if [[ -z "$ca_path" ]]; then
+        log_warn "提醒：.env 已設定 SJ_PRODUCTION=true（正式環境），但尚未設定 SJ_CA_PATH。若僅看盤可忽略；正式環境實單下單將會失敗（CA not activated）。"
+        return 0
+    fi
+
+    local resolved_path="$ca_path"
+    if [[ "$ca_path" != /* && ! "$ca_path" =~ ^[A-Za-z]:[/\\] ]]; then
+        resolved_path="${SCRIPT_DIR}/${ca_path}"
+    fi
+    if [[ "$ca_path" =~ ^[A-Za-z]:[/\\] || ! -f "$resolved_path" ]]; then
+        log_warn "提醒：找不到 CA 憑證檔案（${ca_path}）。若僅看盤可忽略；正式環境實單下單將會失敗（CA not activated）。"
+    fi
+    if [[ -z "$ca_passwd" ]]; then
+        log_warn "提醒：已設定 SJ_CA_PATH，但尚未設定 SJ_CA_PASSWD。若僅看盤可忽略；CA 可能無法啟用。"
+    fi
+}
+
+warn_running_ca_status() {
+    local api_port="$1"
+    local py_cmd="${PYTHON_EXE:-$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)}"
+    [[ -n "$py_cmd" ]] || return 0
+    local out
+    out="$("$py_cmd" -c "import datetime, glob, json, os, re, sys, urllib.error, urllib.parse, urllib.request
+port = sys.argv[1]
+base = f'http://127.0.0.1:{port}'
+def get_json(path):
+    req = urllib.request.Request(base + path)
+    with urllib.request.urlopen(req, timeout=2.5) as r:
+        return r.status, json.loads(r.read().decode('utf-8'))
+
+try:
+    _, info = get_json('/api/v1/info')
+except Exception:
+    sys.exit(0)
+if info.get('simulation') is not False:
+    sys.exit(0)
+
+health = {}
+try:
+    _, health = get_json('/api/v1/health')
+except Exception:
+    pass
+
+pid = ''
+try:
+    _, accounts = get_json('/api/v1/auth/accounts')
+    if isinstance(accounts, list) and accounts and isinstance(accounts[0], dict):
+        pid = str(accounts[0].get('person_id') or '')
+except Exception:
+    pass
+
+def latest_ca_log_reason():
+    log_dir = os.path.expanduser(f'~/.shioaji/logs/server-{port}')
+    files = sorted(glob.glob(os.path.join(log_dir, 'server.*.log')), key=os.path.getmtime, reverse=True)
+    if not files:
+        return ''
+    try:
+        with open(files[0], 'r', encoding='utf-8', errors='replace') as f:
+            tail = f.read()[-8192:]
+        matches = re.findall(r'Failed to activate CA certificate:\s*([^\r\n]+)', tail, re.I)
+        return matches[-1].strip() if matches else ''
+    except Exception:
+        return ''
+
+if pid:
+    q = urllib.parse.quote(pid, safe='')
+    try:
+        _, ca = get_json(f'/api/v1/auth/ca_expiretime?person_id={q}')
+        exp_raw = str(ca.get('expire_time') or '')
+        exp_date = exp_raw[:10]
+        expired = bool(health.get('ca_expired'))
+        days = health.get('ca_expires_in_days')
+        if exp_raw:
+            try:
+                norm = exp_raw.replace('Z', '+00:00')
+                dt = datetime.datetime.fromisoformat(norm)
+                now = datetime.datetime.now(dt.tzinfo) if dt.tzinfo else datetime.datetime.now()
+                delta_days = int((dt - now).total_seconds() // 86400)
+                if dt <= now:
+                    expired = True
+                if not isinstance(days, (int, float)):
+                    days = delta_days
+            except Exception:
+                pass
+        if expired:
+            suffix = f'（到期日：{exp_date}）' if exp_date else ''
+            print(f'WARN\t提醒：正式環境 CA 憑證已過期{suffix}，僅看盤不受影響，實單下單將會被拒。')
+        elif isinstance(days, (int, float)) and days <= 30:
+            suffix = f'（到期日：{exp_date}）' if exp_date else ''
+            print(f'WARN\t提醒：正式環境 CA 憑證將於 {int(days)} 天後到期{suffix}，請留意更新。')
+        else:
+            suffix = f'（有效至 {exp_date}）' if exp_date else ''
+            print(f'OK\t正式環境 CA 憑證已啟用{suffix}。')
+        sys.exit(0)
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            reason = latest_ca_log_reason()
+            detail = f'（原因：{reason}）' if reason else ''
+            print(f'WARN\t提醒：目前為正式環境，但 CA 憑證尚未啟用{detail}（僅看盤不受影響，實單下單會回 400）。')
+            sys.exit(0)
+    except Exception:
+        pass
+
+if health.get('ca_expired') is True:
+    print('WARN\t提醒：正式環境 CA 憑證已過期，僅看盤不受影響，實單下單將會被拒。')
+elif isinstance(health.get('ca_expires_in_days'), (int, float)) and health['ca_expires_in_days'] <= 30:
+    print(f\"WARN\t提醒：正式環境 CA 憑證將於 {int(health['ca_expires_in_days'])} 天後到期，請留意更新。\")" "$api_port" 2>/dev/null || true)"
+
+    if [[ -n "$out" ]]; then
+        local level msg
+        IFS=$'\t' read -r level msg <<<"$out"
+        if [[ "$level" == "OK" ]]; then
+            log_ok "$msg"
+        elif [[ "$level" == "WARN" ]]; then
+            log_warn "$msg"
+        fi
+    fi
+}
+
 parse_health_json() {
     local json_text="$1"
     local py_cmd="${PYTHON_EXE:-$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)}"
@@ -1029,6 +1188,7 @@ main() {
             local detail_note=""
             if [[ -n "${ver_note}${pid_note}" ]]; then detail_note=" (${ver_note}${pid_note})"; fi
             log_ok "Shioaji API Server 已在 127.0.0.1:${API_PORT} 健康運行中${detail_note}"
+            warn_running_ca_status "$API_PORT"
             need_start=0
         elif (( is_cli_server == 0 )); then
             local owner_label="未知程序"
@@ -1071,6 +1231,7 @@ main() {
             log_warn "偵測到 .env 尚未設定有效的 SJ_API_KEY / SJ_SEC_KEY，請先編輯 .env 填入你的金鑰後再重新執行。"
             exit 1
         fi
+        warn_env_ca_issues "$env_file"
 
         if [[ -n "$expected_version" ]]; then
             local cli_ver
@@ -1132,6 +1293,7 @@ main() {
                 ver_text=" (v${started_ver})"
             fi
             log_ok "Shioaji API Server 啟動成功且連線健康${ver_text}！"
+            warn_running_ca_status "$API_PORT"
         else
             log_err "Shioaji API Server 啟動失敗或健康檢查未通過，請檢查 .env 憑證與金鑰設定。"
             local log_dir="${HOME}/.shioaji/logs/server-${API_PORT}"

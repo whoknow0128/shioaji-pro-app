@@ -22,8 +22,9 @@ import type { Profile, Workspace } from '../lib/workspace';
 import { LayoutLibrary } from './layout-library';
 import { MarketBar } from './market-bar';
 import { ServerManager } from './server-manager';
-import { WebServerHint } from './server-env-notice';
+import { WebCaHint, WebServerHint } from './server-env-notice';
 import { isTauri } from '../lib/runtime';
+import { useAccounts } from '../lib/account-store';
 import { ForeignServerChip } from './foreign-server-chip';
 import { externalServerLabel, useServerAttachment } from '../lib/server-adoption';
 import { SettingsDialog } from './settings-dialog';
@@ -219,6 +220,7 @@ export function HudHeader({
     onUndoWorkspace?: () => void;
 }) {
     const streamStatus = useStreamStatus();
+    const { accounts } = useAccounts();
     const privMoney = usePrivacyMoney();
     const headerItems = useHeaderItems();
     const [simulation, setSimulation] = useState<boolean | null>(null);
@@ -293,6 +295,7 @@ export function HudHeader({
                 ))}
             <ForeignServerChip />
             {!isTauri && <WebServerHint status={streamStatus} />}
+            {!isTauri && <WebCaHint simulation={simulation} streamStatus={streamStatus} personId={accounts[0]?.person_id} />}
 
             <MarketBar />
 
