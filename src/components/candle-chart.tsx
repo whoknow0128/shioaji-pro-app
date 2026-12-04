@@ -111,6 +111,13 @@ import { boxColors, PriceBoxPrimitive } from '../lib/price-box';
 import type { PriceZone } from '../lib/fvg-gap';
 import { notify, placeQuickOrder } from '../lib/trade';
 import { captureServerMode } from '../lib/server-info-store';
+import {
+    applyPaneRatios,
+    capturePaneRatios,
+    deletePanelPaneRatio,
+    loadPanelPaneRatios,
+    savePanelPaneRatios,
+} from '../lib/chart-pane-ratios';
 import { creditEnquireCond, creditSideBlocks, creditStatus, prepareCreditOrder, useCreditEnquire, type CreditCheck } from '../lib/credit-eligibility';
 import { creditLabel } from '../lib/odd-lot';
 import { octypeLabel, quickOrderNote } from '../lib/order-conditions';
@@ -622,12 +629,17 @@ export function CandleChart({
     // 對準游標最後所在的 K 棒）
     const crosshairParamRef = useRef<MouseEventParams | null>(null);
     // sub-pane layout memory: instId -> pane index（上次重建的配置）與
-    // instId -> 高度 px（使用者拖出來的上下圖比例，重建時還原）
+    // instId -> 相對主圖的 stretch 比例（持久化至 localStorage，重整／切商品／
+    // 增減其他指標後仍可精確還原上下圖比例）
+    const paneRatioKey = panelId ?? '__default';
     const paneAssignRef = useRef(new Map<string, number>());
-    // stretch factor 是比例值 — 用它保存/還原上下圖比例才不會像 px
-    // 高度那樣每次重建累積捨入漂移；'__main' 鍵保存主圖那份
-    const paneStretchRef = useRef(new Map<string, number>());
-    const paneHeightsRef = useRef(new Map<string, number>());
+    const paneRatiosRef = useRef<Map<string, number> | null>(null);
+    const paneRatiosKeyRef = useRef(paneRatioKey);
+    if (paneRatiosRef.current === null || paneRatiosKeyRef.current !== paneRatioKey) {
+        paneRatiosKeyRef.current = paneRatioKey;
+        paneRatiosRef.current = loadPanelPaneRatios(paneRatioKey);
+    }
+    const paneSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     // 副圖 legend 定位：instId -> pane 在 chartHost 內的 top offset px
     const [paneTops, setPaneTops] = useState<Record<string, number>>({});
     const paneRoRef = useRef<ResizeObserver | null>(null);
@@ -1406,17 +1418,21 @@ export function CandleChart({
         const chart = chartRef.current;
         if (!chart) return;
         // remember the user-dragged proportions of every pane BEFORE
-        // teardown — rebuilds must not reset the 上下圖比例
+        // teardown — only when sub-panes actually exist (avoid wiping during
+        // bars.length === 0 symbol/timeframe clear).
         try {
-            const panes = chart.panes();
-            const mainSf = panes[0]?.getStretchFactor();
-            if (mainSf) paneStretchRef.current.set('__main', mainSf);
-            paneAssignRef.current.forEach((paneIdx, instId) => {
-                const sf = panes[paneIdx]?.getStretchFactor();
-                if (sf) paneStretchRef.current.set(instId, sf);
-                const h = panes[paneIdx]?.getHeight();
-                if (h && h > 0) paneHeightsRef.current.set(instId, h);
-            });
+            const captured = capturePaneRatios(chart.panes(), paneAssignRef.current);
+            if (captured && paneRatiosRef.current) {
+                let changed = false;
+                captured.forEach((ratio, instId) => {
+                    const prev = paneRatiosRef.current!.get(instId);
+                    if (prev === undefined || Math.abs(prev - ratio) > 0.005) {
+                        paneRatiosRef.current!.set(instId, ratio);
+                        changed = true;
+                    }
+                });
+                if (changed) savePanelPaneRatios(paneRatioKey, paneRatiosRef.current);
+            }
         } catch {
             // pane API differences must never take the chart down
         }
@@ -1771,31 +1787,53 @@ export function CandleChart({
                 }
             }
         }
-        // restore the remembered proportions（stretch factor 精確還原，
-        // 含主圖；px 只當第一次出現的 pane 的預設值用）
+        // restore the remembered proportions via relative stretch factors only
+        // (never call setHeight synchronously on newly created panes, which reads
+        // 0px heights from sibling panes and crushes them to 30px min).
         try {
-            const panes = chart.panes();
-            const mainSf = paneStretchRef.current.get('__main');
-            if (mainSf && panes[0]) panes[0].setStretchFactor(mainSf);
-            paneAssign.forEach((paneIdx, instId) => {
-                const sf = paneStretchRef.current.get(instId);
-                if (sf) {
-                    panes[paneIdx]?.setStretchFactor(sf);
-                } else {
-                    panes[paneIdx]?.setHeight(
-                        paneHeightsRef.current.get(instId) ?? 110,
-                    );
-                }
-            });
+            const ratios = paneRatiosRef.current ?? new Map<string, number>();
+            paneRatiosRef.current = ratios;
+            const addedDefault = applyPaneRatios(
+                chart.panes(),
+                paneAssign,
+                ratios,
+                hostRef.current?.clientHeight ?? 0,
+            );
+            if (addedDefault) savePanelPaneRatios(paneRatioKey, ratios);
         } catch {
             // pane API differences must never take the chart down
         }
         paneAssignRef.current = paneAssign;
         // 副圖 legend 跟著自己的 pane 走 — 量出每個 pane 在 host 內的
-        // top offset，pane 被拖動改高度時 ResizeObserver 會重新量
+        // top offset，pane 被拖動改高度時 ResizeObserver 會重新量並同步記下新比例
         try {
             const host = hostRef.current;
             const panes = chart.panes();
+            const scheduleRatioSave = () => {
+                if (paneSaveTimerRef.current !== null) {
+                    clearTimeout(paneSaveTimerRef.current);
+                }
+                paneSaveTimerRef.current = setTimeout(() => {
+                    paneSaveTimerRef.current = null;
+                    try {
+                        const captured = capturePaneRatios(chart.panes(), paneAssign, {
+                            requireHeight: true,
+                        });
+                        if (!captured || !paneRatiosRef.current) return;
+                        let changed = false;
+                        captured.forEach((ratio, instId) => {
+                            const prev = paneRatiosRef.current!.get(instId);
+                            if (prev === undefined || Math.abs(prev - ratio) > 0.005) {
+                                paneRatiosRef.current!.set(instId, ratio);
+                                changed = true;
+                            }
+                        });
+                        if (changed) savePanelPaneRatios(paneRatioKey, paneRatiosRef.current);
+                    } catch {
+                        // ignore pane API differences
+                    }
+                }, 150);
+            };
             const measure = () => {
                 const hostTop = host?.getBoundingClientRect().top ?? 0;
                 const tops: Record<string, number> = {};
@@ -1807,8 +1845,11 @@ export function CandleChart({
                     }
                 });
                 setPaneTops(tops);
+                if (paneAssign.size > 0) scheduleRatioSave();
             };
             const ro = new ResizeObserver(measure);
+            const mainEl = panes[0]?.getHTMLElement();
+            if (mainEl) ro.observe(mainEl);
             paneAssign.forEach((paneIdx) => {
                 const el = panes[paneIdx]?.getHTMLElement();
                 if (el) ro.observe(el);
@@ -1820,6 +1861,10 @@ export function CandleChart({
         }
         updateLegendRef.current(); // seed legend with latest values
         return () => {
+            if (paneSaveTimerRef.current !== null) {
+                clearTimeout(paneSaveTimerRef.current);
+                paneSaveTimerRef.current = null;
+            }
             paneRoRef.current?.disconnect();
             paneRoRef.current = null;
         };
@@ -1845,6 +1890,8 @@ export function CandleChart({
     };
     const removeIndicator = (id: string) => {
         if (settingsFor === id) { setSettingsFor(null); setSettingsDraft(null); }
+        paneRatiosRef.current?.delete(id);
+        deletePanelPaneRatio(paneRatioKey, id);
         commitInstances(savedInstances.filter((i) => i.id !== id));
     };
     const patchInstance = (id: string, patch: Partial<IndicatorInstance>) => {
