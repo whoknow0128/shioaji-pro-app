@@ -2,7 +2,9 @@ import { retainQuote } from './quote-ownership';
 import { ensureContract } from './contracts-cache';
 import { onAnyTick } from './stream';
 import { notify, placeQuickOrder } from './trade';
-import { getScanTargets, updateScanTarget, formatTargetConditions } from './scanner-store';
+import { claimExecutor, isExecutor, isMainWindow } from './main-window-commands';
+import { isChildWindow } from './window-role';
+import { getScanTargets, recordScannerTrigger, updateScanTarget, formatTargetConditions } from './scanner-store';
 import type { ScanTarget } from './scanner-store';
 import { fetchKbars } from './shioaji';
 import { kbarsToCandles, wallClockToUtc, wallClockToUtcPrecise, nowWallClockUtc, dateStrOffset, aggregate } from './utils/kbars';
@@ -21,7 +23,7 @@ import {
     type OpeningVolTimeframe,
     type TodayOpeningBaseline,
 } from './opening-volume';
-import type { Candle } from './types/market';
+import type { Candle, SseTick } from './types/market';
 import type { ContractBase, SecurityType } from './types/contract';
 
 const retainers = new Map<string, ReturnType<typeof retainQuote>>();
@@ -196,9 +198,9 @@ export function scheduleScannerSync() {
 }
 
 /**
- * 傾聽系統中所有的 Tick 更新
+ * 傾聽系統中所有的 Tick 更新（僅於主視窗執行者啟動時訂閱）
  */
-onAnyTick(tick => {
+function handleScannerTick(tick: SseTick) {
     // SseTick.close is a string in shioaji 1.7
     const price = Number(tick.close);
     if (!Number.isFinite(price)) return;
@@ -270,7 +272,7 @@ onAnyTick(tick => {
     }
 
     evaluateTargetsForCode(tick.code, price, prevPrice, tickSec || nowWallClockUtc());
-});
+}
 
 function evaluateTargetsForCode(
     code: string,
@@ -395,11 +397,20 @@ function evaluateTargetsForCode(
 
                 const actionText = t.action === 'trade' ? '並已嘗試送單' : '發出警示';
                 const extraLine = openingNotes.length > 0 ? `\n${openingNotes.join('\n')}` : '';
+                const summary = `${formatTargetConditions(t)}${extraLine}\n${actionText}`;
+
+                recordScannerTrigger({
+                    targetId: t.id,
+                    code: t.code,
+                    price,
+                    action: t.action,
+                    summary,
+                });
 
                 notify({
                     kind: 'ok',
                     title: '策略監控條件成立！',
-                    body: `${t.code} 現價 ${price} 滿足條件：\n${formatTargetConditions(t)}${extraLine}\n${actionText}！`
+                    body: `${t.code} 現價 ${price} 滿足條件：\n${summary}！`
                 });
 
                 // 2. 如果動作是交易，則送出市價委託
@@ -490,10 +501,18 @@ async function executeTrade(target: ScanTarget, currentPrice: number) {
     }
 }
 
+// 與觸價單／整零價差共用同一把主視窗執行鎖，避免多分頁或彈出視窗重複掃描與洗單
+const EXECUTOR_LOCK = 'sj-protection-executor';
+
 let initialized = false;
 export function initScannerEngine() {
-    if (initialized) return;
+    if (initialized || !isMainWindow() || isChildWindow()) return;
+    if (!isExecutor()) {
+        void claimExecutor(EXECUTOR_LOCK).acquired.then(() => initScannerEngine());
+        return;
+    }
     initialized = true;
+    onAnyTick(handleScannerTick);
     setInterval(syncScannerSubscriptions, 10000);
     setInterval(() => {
         void checkOpeningVolumeSchedules();

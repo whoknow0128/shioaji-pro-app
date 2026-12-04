@@ -136,6 +136,24 @@ export default defineConfig(({ mode, command }) => {
                 },
                 configureServer(server) {
                     server.middlewares.use((req, res, next) => {
+                        if (req.method === 'GET' && req.url === '/dev-api/strategies') {
+                            const targetPath = path.resolve(__dirname, 'src/config/strategies.json');
+                            res.setHeader('Content-Type', 'application/json');
+                            try {
+                                if (fs.existsSync(targetPath)) {
+                                    const raw = fs.readFileSync(targetPath, 'utf8');
+                                    JSON.parse(raw);
+                                    res.statusCode = 200;
+                                    res.end(raw);
+                                    return;
+                                }
+                            } catch {
+                                // fall through to empty list
+                            }
+                            res.statusCode = 200;
+                            res.end('[]');
+                            return;
+                        }
                         if (req.method === 'POST' && (req.url === '/dev-api/save-strategies' || req.url === '/dev-api/save-workspace' || req.url === '/dev-api/save-profiles')) {
                             let body = '';
                             req.on('data', chunk => body += chunk);

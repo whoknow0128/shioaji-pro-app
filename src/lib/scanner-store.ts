@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import fileStrategiesData from '../config/strategies.json';
 import { normalizeOpeningBaseline, normalizeOpeningTimeframe } from './opening-volume';
 
 export interface ScanCondition {
@@ -21,65 +20,84 @@ export interface ScanTarget {
     session?: 'all' | 'day' | 'night'; // 期貨監控時段
 }
 
+export interface ScannerTriggerRecord {
+    id: string;
+    ts: number;
+    targetId: string;
+    code: string;
+    price: number;
+    action: 'alert' | 'trade';
+    summary: string;
+}
+
 const STORAGE_KEY = 'sj-pro-scanner-targets';
+const HISTORY_KEY = 'sj-pro-scanner-history';
+const HISTORY_LIMIT = 50;
+
 let targets: ScanTarget[] = [];
+let triggerHistory: ScannerTriggerRecord[] = [];
+let mutatedLocally = false;
 const listeners = new Set<() => void>();
+const historyListeners = new Set<() => void>();
 
-function loadTargets() {
+function normalizeTarget(raw: unknown, idx: number): ScanTarget | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.code !== 'string' || !obj.code.trim() || !Array.isArray(obj.conditions)) {
+        return null;
+    }
+    const active = obj.active !== undefined ? Boolean(obj.active) : true;
+    const status =
+        obj.status === 'monitoring' || obj.status === 'triggered' || obj.status === 'error'
+            ? obj.status
+            : active
+              ? 'monitoring'
+              : 'triggered';
+    return {
+        id: typeof obj.id === 'string' && obj.id ? obj.id : `scan-legacy-${idx}`,
+        code: obj.code.trim(),
+        conditions: obj.conditions as ScanCondition[],
+        action: obj.action === 'trade' ? 'trade' : 'alert',
+        active,
+        status,
+        quantity: typeof obj.quantity === 'number' ? obj.quantity : undefined,
+        repeat: typeof obj.repeat === 'boolean' ? obj.repeat : undefined,
+        session:
+            obj.session === 'day' || obj.session === 'night' || obj.session === 'all'
+                ? obj.session
+                : undefined,
+    };
+}
+
+function parseTargetsJson(parsed: unknown): ScanTarget[] | null {
+    if (!Array.isArray(parsed)) return null;
+    const out: ScanTarget[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+        const norm = normalizeTarget(parsed[i], i);
+        if (norm) out.push(norm);
+    }
+    return out;
+}
+
+function parseHistoryJson(parsed: unknown): ScannerTriggerRecord[] | null {
+    if (!Array.isArray(parsed)) return null;
+    if (!parsed.every(r => r && typeof r === 'object' && typeof r.id === 'string' && typeof r.ts === 'number' && typeof r.code === 'string')) {
+        return null;
+    }
+    return parsed as ScannerTriggerRecord[];
+}
+
+function writeTargetsLocal(next: ScanTarget[]) {
     try {
-        const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.every(t => Array.isArray(t.conditions))) {
-                targets = parsed;
-            } else {
-                targets = []; // Discard old format
-            }
-        }
+        globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
-        // storage not available
+        // quota limit / storage unavailable
     }
-
-    // Merge file strategies
-    const fileStrategies = fileStrategiesData as unknown as ScanTarget[];
-    const fileIds = new Set(fileStrategies.map(f => f.id));
-    
-    // Remove old file strategies from localStorage that are no longer in file
-    targets = targets.filter(t => !t.id.startsWith('file-') || fileIds.has(t.id));
-
-    // Update or insert file strategies
-    for (const fs of fileStrategies) {
-        const existing = targets.find(t => t.id === fs.id);
-        if (existing) {
-            // Keep active and status from localStorage, but overwrite everything else from file
-            Object.assign(existing, {
-                code: fs.code,
-                conditions: fs.conditions,
-                action: fs.action,
-                quantity: fs.quantity,
-                repeat: fs.repeat,
-                session: fs.session
-            });
-        } else {
-            const defaultActive = fs.active !== undefined ? fs.active : true;
-            targets.push({
-                ...fs,
-                active: defaultActive,
-                status: defaultActive ? 'monitoring' : 'triggered'
-            } as ScanTarget);
-        }
-    }
-
-    saveTargets();
 }
 
 function saveTargets() {
-    try {
-        globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(targets));
-    } catch {
-        // quota limit
-    }
-    if (import.meta.env.DEV) {
+    writeTargetsLocal(targets);
+    if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && typeof fetch === 'function') {
         fetch('/dev-api/save-strategies', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -88,12 +106,131 @@ function saveTargets() {
     }
 }
 
+function notifyTargetListeners() {
+    listeners.forEach(l => l());
+}
+
+function mergeFileStrategies(fileStrategies: ScanTarget[]) {
+    if (mutatedLocally) return;
+
+    const fileIds = new Set(fileStrategies.map(f => f.id));
+    let changed = false;
+
+    // 僅移除「已不在檔案裡」的 file- 前綴策略；其餘策略與檔案聯集顯示，確保設定檔有什麼 GUI 就一定看得到且刪得掉
+    const next = targets.filter(t => {
+        const keep = !t.id.startsWith('file-') || fileIds.has(t.id);
+        if (!keep) changed = true;
+        return keep;
+    });
+
+    for (const fs of fileStrategies) {
+        const idx = next.findIndex(t => t.id === fs.id);
+        if (idx >= 0) {
+            if (fs.id.startsWith('file-')) {
+                const existing = next[idx]!;
+                next[idx] = {
+                    ...existing,
+                    code: fs.code,
+                    conditions: fs.conditions,
+                    action: fs.action,
+                    quantity: fs.quantity,
+                    repeat: fs.repeat,
+                    session: fs.session,
+                };
+                changed = true;
+            }
+        } else {
+            next.push(fs);
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        targets = next;
+        writeTargetsLocal(targets);
+        notifyTargetListeners();
+    }
+}
+
+async function loadDevFileStrategies() {
+    try {
+        const res = await fetch('/dev-api/strategies');
+        if (!res.ok) return;
+        const parsed = parseTargetsJson(await res.json());
+        if (!parsed) return;
+        mergeFileStrategies(parsed);
+    } catch {
+        // dev file backup optional
+    }
+}
+
+function loadTargets() {
+    try {
+        const raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+        if (raw !== null) {
+            const parsed = parseTargetsJson(JSON.parse(raw));
+            targets = parsed ?? [];
+        }
+    } catch {
+        // storage not available
+    }
+
+    if (import.meta.env.DEV && import.meta.env.MODE !== 'test' && typeof fetch === 'function') {
+        void loadDevFileStrategies();
+    }
+}
+
+function loadHistory() {
+    try {
+        const raw = globalThis.localStorage?.getItem(HISTORY_KEY) ?? null;
+        if (raw !== null) {
+            triggerHistory = parseHistoryJson(JSON.parse(raw)) ?? [];
+        }
+    } catch {
+        // storage not available
+    }
+}
+
+function saveHistory() {
+    try {
+        globalThis.localStorage?.setItem(HISTORY_KEY, JSON.stringify(triggerHistory));
+    } catch {
+        // quota limit
+    }
+}
+
+function notifyHistoryListeners() {
+    historyListeners.forEach(l => l());
+}
+
 // 初始載入
 loadTargets();
+loadHistory();
+
+// 同 origin 多分頁/彈出視窗即時同步清單與觸發紀錄
+if (typeof globalThis.window?.addEventListener === 'function') {
+    globalThis.window.addEventListener('storage', (ev) => {
+        if (ev.key === STORAGE_KEY) {
+            try {
+                targets = ev.newValue ? (parseTargetsJson(JSON.parse(ev.newValue)) ?? []) : [];
+            } catch {
+                targets = [];
+            }
+            notifyTargetListeners();
+        } else if (ev.key === HISTORY_KEY) {
+            try {
+                triggerHistory = ev.newValue ? (parseHistoryJson(JSON.parse(ev.newValue)) ?? []) : [];
+            } catch {
+                triggerHistory = [];
+            }
+            notifyHistoryListeners();
+        }
+    });
+}
 
 function emit() {
     saveTargets();
-    listeners.forEach(l => l());
+    notifyTargetListeners();
 }
 
 export function getScanTargets() {
@@ -110,7 +247,40 @@ export function useScanTargets() {
     );
 }
 
+export function getScannerHistory(): ScannerTriggerRecord[] {
+    return triggerHistory;
+}
+
+export function useScannerHistory(): ScannerTriggerRecord[] {
+    return useSyncExternalStore(
+        (listener) => {
+            historyListeners.add(listener);
+            return () => { historyListeners.delete(listener); };
+        },
+        () => triggerHistory
+    );
+}
+
+export function recordScannerTrigger(entry: Omit<ScannerTriggerRecord, 'id' | 'ts'>) {
+    const rec: ScannerTriggerRecord = {
+        ...entry,
+        id: `trig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ts: Date.now(),
+    };
+    triggerHistory = [rec, ...triggerHistory].slice(0, HISTORY_LIMIT);
+    saveHistory();
+    notifyHistoryListeners();
+    return rec;
+}
+
+export function clearScannerHistory() {
+    triggerHistory = [];
+    saveHistory();
+    notifyHistoryListeners();
+}
+
 export function addScanTarget(target: Omit<ScanTarget, 'id' | 'status'>) {
+    mutatedLocally = true;
     const id = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     targets = [...targets, { ...target, id, status: target.active ? 'monitoring' : 'triggered' }];
     emit();
@@ -118,16 +288,19 @@ export function addScanTarget(target: Omit<ScanTarget, 'id' | 'status'>) {
 }
 
 export function removeScanTarget(id: string) {
+    mutatedLocally = true;
     targets = targets.filter(t => t.id !== id);
     emit();
 }
 
 export function updateScanTarget(id: string, patch: Partial<ScanTarget>) {
+    mutatedLocally = true;
     targets = targets.map(t => (t.id === id ? { ...t, ...patch } : t));
     emit();
 }
 
 export function toggleScanTargetActive(id: string, active: boolean) {
+    mutatedLocally = true;
     targets = targets.map(t => {
         if (t.id === id) {
             return { ...t, active, status: active ? 'monitoring' : 'triggered' };

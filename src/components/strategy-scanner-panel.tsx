@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { useScanTargets, addScanTarget, removeScanTarget, toggleScanTargetActive, updateScanTarget, formatTargetConditions, formatSingleCondition } from '../lib/scanner-store';
-import type { ScanTarget } from '../lib/scanner-store';
+import { useScanTargets, useScannerHistory, clearScannerHistory, addScanTarget, removeScanTarget, toggleScanTargetActive, updateScanTarget, formatTargetConditions, formatSingleCondition } from '../lib/scanner-store';
 import { normalizeOpeningTimeframe, type OpeningVolBaselineKind } from '../lib/opening-volume';
 import { Trash2, Play, Pause, Plus, Repeat, Bell } from 'lucide-react';
 import { notify } from '../lib/trade';
 
 export function StrategyScannerPanel() {
     const targets = useScanTargets();
+    const history = useScannerHistory();
     const [code, setCode] = useState('2330');
     
     // 建立策略的暫存條件列表
@@ -326,12 +326,38 @@ export function StrategyScannerPanel() {
                             <button onClick={() => toggleScanTargetActive(t.id, !t.active)} style={{ cursor: 'pointer' }}>
                                 {t.active ? <Pause size={16} /> : <Play size={16} />}
                             </button>
-                            {!t.id.startsWith('file-') && (
-                                <button onClick={() => removeScanTarget(t.id)} style={{ cursor: 'pointer', color: '#d9534f', background: 'none', border: 'none', padding: 0 }}>
-                                    <Trash2 size={16} />
-                                </button>
-                            )}
+                            <button
+                                onClick={() => removeScanTarget(t.id)}
+                                title="刪除策略"
+                                style={{ cursor: 'pointer', color: '#d9534f', background: 'none', border: 'none', padding: 0 }}
+                            >
+                                <Trash2 size={16} />
+                            </button>
                         </div>
+                    </div>
+                ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '16px 0 8px 0' }}>
+                <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold' }}>最近觸發紀錄</h3>
+                {history.length > 0 && (
+                    <button
+                        onClick={clearScannerHistory}
+                        style={{ fontSize: '12px', cursor: 'pointer', padding: '2px 6px' }}
+                    >
+                        清除紀錄
+                    </button>
+                )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {history.length === 0 && <div style={{ opacity: 0.5, fontSize: '12px' }}>尚無策略觸發紀錄</div>}
+                {history.map(item => (
+                    <div key={item.id} style={{ padding: '6px 8px', border: '1px solid #4444', borderRadius: '4px', fontSize: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                            <strong>{item.code} ({item.price})</strong>
+                            <span style={{ opacity: 0.7 }}>{new Date(item.ts).toLocaleString('zh-TW', { hour12: false })}</span>
+                        </div>
+                        <div style={{ whiteSpace: 'pre-line', opacity: 0.9 }}>{item.summary}</div>
                     </div>
                 ))}
             </div>

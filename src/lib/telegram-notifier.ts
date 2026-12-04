@@ -1,7 +1,18 @@
-import { onNotice } from './trade';
+import { isMainWindow } from './main-window-commands';
+import { onLocalNotice } from './trade';
+import { isChildWindow } from './window-role';
+
+let initialized = false;
+
+function telegramSourceTag(): string {
+    if (typeof window === 'undefined') return 'unknown';
+    return window.location?.host || 'desktop';
+}
 
 export function initTelegramNotifier() {
-    onNotice((n) => {
+    if (initialized || !isMainWindow() || isChildWindow()) return;
+    initialized = true;
+    onLocalNotice((n) => {
         // 過濾只推播「雷達警示」或「委託下單」相關的通知
         if (n.title.includes('策略') || n.title.includes('委託') || n.title.includes('下單')) {
             // 從 .env 設定檔中讀取環境變數 (加上 VITE_ 前綴才能在前端使用)
@@ -15,7 +26,8 @@ export function initTelegramNotifier() {
             // 只有當設定檔有填寫 Token 與 ChatID 時才發送
             if (token && chatId) {
                 const icon = n.kind === 'err' ? '❌' : n.kind === 'ok' ? '✅' : '🔔';
-                sendToTelegram(token, chatId, `${icon} 【${n.title}】\n${n.body || ''}`);
+                const source = telegramSourceTag();
+                void sendToTelegram(token, chatId, `${icon} 【${n.title}】\n${n.body || ''}\n(來源: ${source})`);
             } else {
                 console.warn('【Telegram Debug】因為 Token 或 ChatID 未設定，因此跳過發送！(請確認 npm run dev 有重開)');
             }

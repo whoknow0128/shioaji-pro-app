@@ -49,10 +49,12 @@ export function EventToasts({ onEvent }: { onEvent?: () => void }) {
             lines: ToastItem['lines'],
         ) => {
             const id = nextId.current++;
+            const duration =
+                kind === 'err' ? 9000 : title.includes('策略') ? 15000 : 6000;
             setToasts((prev) => [...prev.slice(-4), { id, kind, title, lines }]);
             setTimeout(
                 () => setToasts((prev) => prev.filter((t) => t.id !== id)),
-                kind === 'err' ? 9000 : 6000,
+                duration,
             );
         };
         const offOrder = onOrderEvent((ev) => {
@@ -68,7 +70,7 @@ export function EventToasts({ onEvent }: { onEvent?: () => void }) {
                 n.kind === 'err' ? 'err' : n.kind === 'ok' ? 'ok' : 'info';
             push(kind, n.title, n.body ? [{ text: n.body }] : []);
             if (n.kind === 'err') playError();
-            else if (n.title.includes('警示')) playAlert();
+            else if (n.title.includes('警示') || n.title.includes('策略監控')) playAlert();
             else if (n.kind === 'ok') playOrder();
             if (n.kind === 'ok') onEventRef.current?.();
         });

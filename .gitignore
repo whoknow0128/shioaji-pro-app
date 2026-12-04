@@ -13,6 +13,9 @@ __pycache__/
 .env.local
 .env.*.local
 
+# Local personal scanner strategies (dev-only persistence)
+src/config/strategies.json
+
 # Logs
 *.log
 

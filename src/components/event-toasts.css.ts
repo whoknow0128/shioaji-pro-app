@@ -94,6 +94,7 @@ const lineBase = style({
     fontSize: '0.88em',
     fontVariantNumeric: 'tabular-nums',
     color: vars.color.mutedForeground,
+    whiteSpace: 'pre-line',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
 });

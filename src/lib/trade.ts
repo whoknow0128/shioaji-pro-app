@@ -40,11 +40,25 @@ export interface AppNotice {
 }
 
 const noticeListeners = new Set<(n: AppNotice) => void>();
+const localNoticeListeners = new Set<(n: AppNotice) => void>();
+const noticeWindowId = Math.random().toString(36).slice(2);
+const noticeChannel =
+    typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel('sj-notices')
+        : null;
 
 export function onNotice(listener: (n: AppNotice) => void) {
     noticeListeners.add(listener);
     return () => {
         noticeListeners.delete(listener);
+    };
+}
+
+/** Fires only for notices raised inside this window (not BroadcastChannel mirrors). */
+export function onLocalNotice(listener: (n: AppNotice) => void) {
+    localNoticeListeners.add(listener);
+    return () => {
+        localNoticeListeners.delete(listener);
     };
 }
 
@@ -80,9 +94,25 @@ export function clearNoticeLog() {
     logListeners.forEach((l) => l());
 }
 
-export function notify(n: AppNotice) {
+function dispatchUiNotice(n: AppNotice) {
     logNotice(n);
     noticeListeners.forEach((l) => l(n));
+}
+
+noticeChannel?.addEventListener('message', (ev: MessageEvent) => {
+    const data = ev.data as { from?: string; notice?: AppNotice } | null;
+    if (!data || data.from === noticeWindowId || !data.notice) return;
+    dispatchUiNotice(data.notice);
+});
+
+export function notify(n: AppNotice) {
+    dispatchUiNotice(n);
+    localNoticeListeners.forEach((l) => l(n));
+    try {
+        noticeChannel?.postMessage({ from: noticeWindowId, notice: n });
+    } catch {
+        // ignore closed channel
+    }
 }
 
 function mutationNotStartedError(message: string): Error & {
