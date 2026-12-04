@@ -410,7 +410,8 @@ function evaluateTargetsForCode(
                 notify({
                     kind: 'ok',
                     title: '策略監控條件成立！',
-                    body: `${t.code} 現價 ${price} 滿足條件：\n${summary}！`
+                    body: `${t.code} 現價 ${price} 滿足條件：\n${summary}！`,
+                    channel: 'strategy-scanner',
                 });
 
                 // 2. 如果動作是交易，則送出市價委託
@@ -493,10 +494,10 @@ async function executeTrade(target: ScanTarget, currentPrice: number) {
             bypassRisk: false, 
             source: 'auto',
         });
-        notify({ kind: 'ok', title: '策略自動下單', body: `${target.code} 自動買進 ${target.quantity} 張` });
+        notify({ kind: 'ok', title: '策略自動下單', body: `${target.code} 自動買進 ${target.quantity} 張`, channel: 'strategy-scanner' });
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        notify({ kind: 'err', title: '策略自動下單失敗', body: `${target.code} 送單失敗: ${msg}` });
+        notify({ kind: 'err', title: '策略自動下單失敗', body: `${target.code} 送單失敗: ${msg}`, channel: 'strategy-scanner' });
         updateScanTarget(target.id, { status: 'error' });
     }
 }

@@ -33,10 +33,13 @@ import {
     type Trade,
 } from './types/order';
 
+export type NoticeChannel = 'strategy-scanner';
+
 export interface AppNotice {
     kind: 'ok' | 'err' | 'info';
     title: string;
     body: string;
+    channel?: NoticeChannel;
 }
 
 const noticeListeners = new Set<(n: AppNotice) => void>();

@@ -308,7 +308,8 @@ export function StrategyScannerPanel() {
                                     notify({
                                         kind: 'ok',
                                         title: '策略監控條件成立！',
-                                        body: `(測試) ${t.code} 滿足條件：\n${formatTargetConditions(t)}\n發出警示！`
+                                        body: `(測試) ${t.code} 滿足條件：\n${formatTargetConditions(t)}\n發出警示！`,
+                                        channel: 'strategy-scanner',
                                     });
                                 }}
                                 title="發送測試推播"

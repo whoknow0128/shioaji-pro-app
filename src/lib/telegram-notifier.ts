@@ -1,5 +1,5 @@
 import { isMainWindow } from './main-window-commands';
-import { onLocalNotice } from './trade';
+import { onLocalNotice, type AppNotice } from './trade';
 import { isChildWindow } from './window-role';
 
 let initialized = false;
@@ -9,12 +9,20 @@ function telegramSourceTag(): string {
     return window.location?.host || 'desktop';
 }
 
+function isStrategyScannerNotice(n: AppNotice): boolean {
+    return (
+        n.channel === 'strategy-scanner' ||
+        n.title.startsWith('策略監控') ||
+        n.title.startsWith('策略自動下單')
+    );
+}
+
 export function initTelegramNotifier() {
     if (initialized || !isMainWindow() || isChildWindow()) return;
     initialized = true;
     onLocalNotice((n) => {
-        // 過濾只推播「雷達警示」或「委託下單」相關的通知
-        if (n.title.includes('策略') || n.title.includes('委託') || n.title.includes('下單')) {
+        // TG Chat ID 僅供「策略監控」相關通知使用，避免誤發一般下單、委託或系統通知
+        if (isStrategyScannerNotice(n)) {
             // 從 .env 設定檔中讀取環境變數 (加上 VITE_ 前綴才能在前端使用)
             const token = import.meta.env.VITE_TG_BOT_TOKEN;
             const chatId = import.meta.env.VITE_TG_CHAT_ID;

@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type MockNotice = {
+    kind: 'ok' | 'err' | 'info';
+    title: string;
+    body: string;
+    channel?: 'strategy-scanner';
+};
+
 const state = vi.hoisted(() => ({
     main: true,
     child: false,
-    localListeners: new Set<(n: { kind: 'ok' | 'err' | 'info'; title: string; body: string }) => void>(),
-    uiListeners: new Set<(n: { kind: 'ok' | 'err' | 'info'; title: string; body: string }) => void>(),
+    localListeners: new Set<(n: MockNotice) => void>(),
+    uiListeners: new Set<(n: MockNotice) => void>(),
 }));
 
 vi.mock('./main-window-commands', () => ({
@@ -16,11 +23,11 @@ vi.mock('./window-role', () => ({
 }));
 
 vi.mock('./trade', () => ({
-    onLocalNotice: (l: (n: { kind: 'ok' | 'err' | 'info'; title: string; body: string }) => void) => {
+    onLocalNotice: (l: (n: MockNotice) => void) => {
         state.localListeners.add(l);
         return () => state.localListeners.delete(l);
     },
-    onNotice: (l: (n: { kind: 'ok' | 'err' | 'info'; title: string; body: string }) => void) => {
+    onNotice: (l: (n: MockNotice) => void) => {
         state.uiListeners.add(l);
         return () => state.uiListeners.delete(l);
     },
@@ -79,5 +86,32 @@ describe('telegram-notifier', () => {
         expect(payload.chat_id).toBe('test-chat');
         expect(payload.text).toContain('策略監控條件成立！');
         expect(payload.text).toContain('(來源: 127.0.0.1:5173)');
+    });
+
+    it('only forwards strategy scanner notices and ignores other order/entrust/system notices', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+        vi.stubGlobal('fetch', fetchMock);
+
+        const { initTelegramNotifier } = await import('./telegram-notifier');
+        initTelegramNotifier();
+
+        const ignoredNotices = [
+            { kind: 'err' as const, title: '委託回報訂閱失敗', body: 'stream failed' },
+            { kind: 'err' as const, title: '委託待確認', body: '2330 unknown' },
+            { kind: 'err' as const, title: '⚡ 閃電下單未送出', body: 'blocked' },
+            { kind: 'err' as const, title: '圖表下單失敗', body: 'failed' },
+            { kind: 'info' as const, title: '美股下單已併入下單與閃電面板', body: 'info' },
+            { kind: 'err' as const, title: '整零價差：委託結果未確認', body: 'odd' },
+            { kind: 'info' as const, title: '策略回測完成', body: 'backtest' },
+        ];
+        for (const n of ignoredNotices) {
+            state.localListeners.forEach(l => l(n));
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        state.localListeners.forEach(l => l({ kind: 'ok', title: '策略自動下單', body: '2330 buy 1', channel: 'strategy-scanner' }));
+        state.localListeners.forEach(l => l({ kind: 'err', title: '策略自動下單失敗', body: '2330 err', channel: 'strategy-scanner' }));
+        state.localListeners.forEach(l => l({ kind: 'info', title: '自訂通知', body: 'from scanner', channel: 'strategy-scanner' }));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 });
