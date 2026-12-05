@@ -108,6 +108,8 @@ import {
     type PriceBandPoint,
 } from '../lib/price-band';
 import { boxColors, PriceBoxPrimitive } from '../lib/price-box';
+import { SessionVolumeProfilePrimitive } from '../lib/poc-profile-primitive';
+import type { SessionVolumeProfileData } from '../lib/indicators-poc';
 import type { PriceZone } from '../lib/fvg-gap';
 import { notify, placeQuickOrder } from '../lib/trade';
 import { captureServerMode } from '../lib/server-info-store';
@@ -653,6 +655,9 @@ export function CandleChart({
     // 的歷史更早（例如上週五盤前），拿它當界線會把中間的一般盤歷史濾掉
     const historyBoundaryRef = useRef(Infinity);
     const loadMoreRef = useRef<(() => void) | null>(null);
+    const visibleRangeCallbacksRef = useRef<
+        ((range: { from: number; to: number } | null) => void)[]
+    >([]);
     const indSeriesRef = useRef<ISeriesApi<'Line' | 'Histogram'>[]>([]);
     // 觸價警示與委託線只有台股（美股委託走下單／閃電面板與委託分頁）
     const triggers = useTriggers().filter((t) => !isUs && t.code === contract.code);
@@ -951,6 +956,7 @@ export function CandleChart({
         // pulls an older page of kbars (handler injected by the load effect)
         chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
             if (range && range.from < 30) loadMoreRef.current?.();
+            for (const cb of visibleRangeCallbacksRef.current) cb(range);
         });
 
         return () => {
@@ -1459,6 +1465,7 @@ export function CandleChart({
             // 讀值也要清 — 序列移除了但 legend 讀 legendMetaRef，不清
             // 會殘留上一檔商品的指標數值（無 K 線資料卻顯示 MA 值）
             legendMetaRef.current = new Map();
+            visibleRangeCallbacksRef.current = [];
             setPaneTops({});
             return;
         }
@@ -1472,6 +1479,7 @@ export function CandleChart({
 
         let paneIdx = 1;
         legendMetaRef.current = new Map();
+        visibleRangeCallbacksRef.current = [];
         for (const inst of instances) {
             const def = DEF_BY_TYPE.get(inst.type);
             if (!def) continue;
@@ -1486,15 +1494,21 @@ export function CandleChart({
             }
             let out: Record<string, IndicatorPoint[]>;
             let boxOut: Record<string, PriceZone[]> | null = null;
+            let profileOut: SessionVolumeProfileData | null = null;
             try {
-                out = def.compute(bars, params, {
+                const computeCtx = {
                     securityType: contract.security_type,
                     region: contract.region,
                     supportsSessionSplit: supportsSessionSplit(contract),
                     tfMinutes: tf.minutes,
-                });
+                    rawBars: rawRef.current,
+                };
+                out = def.compute(bars, params, computeCtx);
                 boxOut = def.computeBoxes
                     ? def.computeBoxes(bars, params, rawRef.current, tf.minutes)
+                    : null;
+                profileOut = def.computeProfiles
+                    ? def.computeProfiles(bars, params, computeCtx)
                     : null;
             } catch {
                 continue; // a bad param combination must not kill the chart
@@ -1531,6 +1545,172 @@ export function CandleChart({
                 priceLineVisible: false,
                 lastValueVisible: inst.showLabels ?? false,
             };
+            if (def.computeProfiles && profileOut) {
+                const pocSt = outputStyle(inst, def, 'poc');
+                const vaSt = outputStyle(inst, def, 'va');
+                const anchor = chart.addSeries(
+                    LineSeries,
+                    {
+                        color: 'rgba(0,0,0,0)',
+                        lineVisible: false,
+                        pointMarkersVisible: false,
+                        crosshairMarkerVisible: false,
+                        autoscaleInfoProvider: () => null,
+                        priceLineVisible: false,
+                        lastValueVisible: false,
+                        ...priceFormatOpt,
+                    },
+                    pane,
+                );
+                anchor.setData(
+                    bars.map((b) => ({
+                        time: b.time as UTCTimestamp,
+                        value: b.close,
+                    })),
+                );
+                const showHist = (params.showHist ?? 1) !== 0;
+                const showPOC = (params.showPOC ?? 1) !== 0;
+                const showVA = (params.showVA ?? 1) !== 0;
+                const showNodes = (params.showNodes ?? 1) !== 0;
+                const showNaked = (params.showNaked ?? 1) !== 0;
+                if (
+                    profileOut.profiles.length > 0 ||
+                    profileOut.nakedPocs.length > 0 ||
+                    !!profileOut.visibleRange
+                ) {
+                    anchor.attachPrimitive(
+                        new SessionVolumeProfilePrimitive({
+                            data: profileOut,
+                            showHist,
+                            histW: params.histW ?? 35,
+                            showPOC,
+                            showVA,
+                            showNodes,
+                            showNaked,
+                            formatPrice: (price) =>
+                                fmtLegendVal(price, inst.precision),
+                            styles: {
+                                poc: pocSt,
+                                va: vaSt,
+                                vaRow: outputStyle(inst, def, 'vaRow'),
+                                outRow: outputStyle(inst, def, 'outRow'),
+                                hvn: outputStyle(inst, def, 'hvn'),
+                                lvn: outputStyle(inst, def, 'lvn'),
+                                naked: outputStyle(inst, def, 'naked'),
+                            },
+                        }),
+                    );
+                }
+                indSeriesRef.current.push(
+                    anchor as ISeriesApi<'Line' | 'Histogram'>,
+                );
+                firstSeries ??= anchor as ISeriesApi<'Line' | 'Histogram'>;
+                const pocMeta =
+                    showPOC && pocSt.visible && profileOut.latest.poc !== undefined
+                        ? {
+                              label: 'POC',
+                              color: pocSt.color,
+                              series: anchor as ISeriesApi<'Line' | 'Histogram'>,
+                              staticText: fmtLegendVal(
+                                  profileOut.latest.poc,
+                                  inst.precision,
+                              ),
+                          }
+                        : null;
+                const vahMeta =
+                    showVA &&
+                    vaSt.visible &&
+                    profileOut.latest.vah !== undefined
+                        ? {
+                              label: 'VAH',
+                              color: vaSt.color,
+                              series: anchor as ISeriesApi<'Line' | 'Histogram'>,
+                              staticText: fmtLegendVal(
+                                  profileOut.latest.vah,
+                                  inst.precision,
+                              ),
+                          }
+                        : null;
+                const valMeta =
+                    showVA &&
+                    vaSt.visible &&
+                    profileOut.latest.val !== undefined
+                        ? {
+                              label: 'VAL',
+                              color: vaSt.color,
+                              series: anchor as ISeriesApi<'Line' | 'Histogram'>,
+                              staticText: fmtLegendVal(
+                                  profileOut.latest.val,
+                                  inst.precision,
+                              ),
+                          }
+                        : null;
+                if (pocMeta) metas.push(pocMeta);
+                if (vahMeta) metas.push(vahMeta);
+                if (valMeta) metas.push(valMeta);
+                if (profileOut.visibleRange) {
+                    const vrEngine = profileOut.visibleRange;
+                    const syncVisibleMetas = (
+                        range: { from: number; to: number } | null,
+                    ): boolean => {
+                        if (!range) return false;
+                        const prof = vrEngine.computeRange(
+                            range.from,
+                            range.to,
+                        );
+                        if (!prof) return false;
+                        let changed = false;
+                        if (pocMeta) {
+                            const next = fmtLegendVal(
+                                prof.pocPrice,
+                                inst.precision,
+                            );
+                            if (pocMeta.staticText !== next) {
+                                pocMeta.staticText = next;
+                                changed = true;
+                            }
+                        }
+                        if (vahMeta) {
+                            const next = fmtLegendVal(
+                                prof.vahPrice,
+                                inst.precision,
+                            );
+                            if (vahMeta.staticText !== next) {
+                                vahMeta.staticText = next;
+                                changed = true;
+                            }
+                        }
+                        if (valMeta) {
+                            const next = fmtLegendVal(
+                                prof.valPrice,
+                                inst.precision,
+                            );
+                            if (valMeta.staticText !== next) {
+                                valMeta.staticText = next;
+                                changed = true;
+                            }
+                        }
+                        return changed;
+                    };
+                    try {
+                        syncVisibleMetas(
+                            chart.timeScale().getVisibleLogicalRange(),
+                        );
+                    } catch {
+                        // mock/range API unavailable
+                    }
+                    visibleRangeCallbacksRef.current.push((range) => {
+                        if (syncVisibleMetas(range)) {
+                            updateLegendRef.current();
+                        }
+                    });
+                }
+                legendMetaRef.current.set(
+                    inst.id,
+                    (inst.showValues ?? true) ? metas : [],
+                );
+                continue;
+            }
             for (const o of def.outputs) {
                 if (o.kind === 'boxes' && boxOut) {
                     const st = outputStyle(inst, def, o.key);

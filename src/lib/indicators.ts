@@ -150,7 +150,7 @@ export interface VwapOptions {
     tfMinutes?: number;
 }
 
-function vwapBucketKey(time: number, opts: VwapOptions): number {
+export function vwapBucketKey(time: number, opts: VwapOptions): number {
     const mode = opts.mode ?? VWAP_MODE_TRADING_DAY;
     if (
         !opts.hasNightSession ||

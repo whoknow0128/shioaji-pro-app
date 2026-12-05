@@ -30,6 +30,15 @@ import {
     type IndicatorPoint,
 } from './indicators';
 import { computeFvgGaps, type PriceZone } from './fvg-gap';
+import {
+    computeSessionVolumeProfiles,
+    POC_PERIOD_CALENDAR_DAY,
+    POC_PERIOD_MONTH,
+    POC_PERIOD_SESSION_SPLIT,
+    POC_PERIOD_VISIBLE,
+    POC_PERIOD_WEEK,
+    type SessionVolumeProfileData,
+} from './indicators-poc';
 import type { Region, SecurityType } from './types/contract';
 import type { Candle } from './types/market';
 
@@ -51,6 +60,8 @@ export interface OutputDef {
     kind: OutputKind;
     color: string; // default color
     width?: 1 | 2;
+    plot?: PlotKind;
+    visible?: boolean;
     // histogram only: color positive/negative halves with up/down colors
     signed?: boolean;
     // band only: 上下緣線型（預設 solid）。band 輸出的下緣序列放在
@@ -63,6 +74,7 @@ export interface IndicatorComputeContext {
     region?: Region | string;
     supportsSessionSplit?: boolean;
     tfMinutes?: number;
+    rawBars?: Candle[];
 }
 
 export interface IndicatorDef {
@@ -87,6 +99,11 @@ export interface IndicatorDef {
         rawBars?: Candle[],
         tfMinutes?: number,
     ) => Record<string, PriceZone[]>;
+    computeProfiles?: (
+        bars: Candle[],
+        p: Record<string, number>,
+        ctx?: IndicatorComputeContext,
+    ) => SessionVolumeProfileData;
 }
 
 export const INDICATOR_DEFS: IndicatorDef[] = [
@@ -421,6 +438,186 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
                 rawBars,
             ),
     },
+    {
+        type: 'poc',
+        label: 'POC 量能控制點 (Session VP)',
+        short: 'POC',
+        desc: '依週期繪製量能直方分佈、POC 控制線、VAH/VAL 價值區、HVN/LVN 節點與未觸及 Naked POC',
+        aliases: [
+            'poc',
+            'svp',
+            'point of control',
+            'vpoc',
+            'volume profile',
+            'session volume profile',
+            'value area',
+            'vah',
+            'val',
+            'npoc',
+            'naked poc',
+            'hvn',
+            'lvn',
+            '量能分佈',
+            '量能控制',
+            '控制價',
+            '價值區',
+        ],
+        category: 'overlay',
+        params: [
+            {
+                key: 'periodMode',
+                label: '週期',
+                def: 0,
+                min: 0,
+                max: 5,
+                options: [
+                    { value: 0, label: '交易日 (期選 15:00 重算)' },
+                    { value: 1, label: '分盤 (15:00 / 08:45 重算)' },
+                    { value: 2, label: '日曆日 (00:00 重算)' },
+                    { value: 3, label: '週 (Week)' },
+                    { value: 4, label: '月 (Month)' },
+                    { value: 5, label: '可視範圍 (Visible Range / VPVR)' },
+                ],
+            },
+            {
+                key: 'rows',
+                label: '量能列數 (Rows)',
+                def: 30,
+                min: 10,
+                max: 100,
+            },
+            {
+                key: 'vaPct',
+                label: '價值區比例 (%)',
+                def: 70,
+                min: 50,
+                max: 95,
+                step: 5,
+            },
+            {
+                key: 'keepN',
+                label: '保留已完成週期數',
+                def: 8,
+                min: 1,
+                max: 15,
+            },
+            {
+                key: 'showDev',
+                label: '進行中週期 (Developing)',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'showHist',
+                label: '量能直方圖 (Histogram)',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'histW',
+                label: '直方圖寬度 (% 週期)',
+                def: 35,
+                min: 5,
+                max: 100,
+            },
+            {
+                key: 'showPOC',
+                label: 'POC 控制線',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'showVA',
+                label: 'VAH / VAL 價值區線',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'showNodes',
+                label: '標示高低量節點 (HVN/LVN)',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'showNaked',
+                label: '未觸及 POC (Naked POC)',
+                def: 1,
+                min: 0,
+                max: 1,
+                options: [
+                    { value: 1, label: '顯示' },
+                    { value: 0, label: '隱藏' },
+                ],
+            },
+            {
+                key: 'nakedMax',
+                label: '最多未觸及 POC 數',
+                def: 10,
+                min: 1,
+                max: 50,
+            },
+            {
+                key: 'nakedPct',
+                label: '忽略距現價超過 (%)',
+                def: 3,
+                min: 0.5,
+                max: 50,
+                step: 0.5,
+            },
+        ],
+        outputs: [
+            { key: 'poc', label: 'POC 控制線', kind: 'line', color: '#F23645', width: 2 },
+            { key: 'va', label: 'VAH / VAL 價值線', kind: 'line', color: '#2962FF', width: 1 },
+            { key: 'vaRow', label: '價值區量能柱 (VA)', kind: 'boxes', color: '#2962FF' },
+            { key: 'outRow', label: '區外量能柱', kind: 'boxes', color: '#787B86' },
+            { key: 'hvn', label: '高量節點 (HVN)', kind: 'boxes', color: '#2962FF' },
+            { key: 'lvn', label: '低量節點 (LVN)', kind: 'boxes', color: '#FF9800' },
+            { key: 'naked', label: '未觸及 POC (nPOC)', kind: 'dashed', color: '#F23645', width: 1 },
+        ],
+        compute: () => ({}),
+        computeProfiles: (b, p, ctx) =>
+            computeSessionVolumeProfiles(b, {
+                periodMode: p.periodMode,
+                rows: p.rows,
+                vaPct: p.vaPct,
+                keepN: p.keepN,
+                showDev: (p.showDev ?? 1) !== 0,
+                showNaked: (p.showNaked ?? 1) !== 0,
+                nakedMax: p.nakedMax,
+                nakedPct: p.nakedPct,
+                hasNightSession:
+                    ctx?.region !== 'US' &&
+                    (ctx?.securityType === 'FUT' || ctx?.securityType === 'OPT'),
+                supportsSessionSplit: ctx?.supportsSessionSplit,
+                tfMinutes: ctx?.tfMinutes,
+                rawBars: ctx?.rawBars,
+            }),
+    },
     // ---- 副圖震盪 ----
     {
         type: 'macd',
@@ -673,10 +870,11 @@ export function outputStyle(
     return {
         color: s.color ?? inst.colors[key] ?? out?.color ?? '#8b94a7',
         width: s.width ?? out?.width ?? 1,
-        visible: s.visible ?? true,
+        visible: s.visible ?? out?.visible ?? true,
         opacity: s.opacity ?? 100,
         plot:
             s.plot ??
+            out?.plot ??
             (out?.kind === 'histogram'
                 ? 'histogram'
                 : out?.kind === 'points'
@@ -708,6 +906,15 @@ export function instanceLabel(inst: IndicatorInstance): string {
     if (def.type === 'vwap') {
         const mode = inst.params.mode ?? def.params[0]?.def ?? 0;
         return mode === 1 ? 'VWAP(分盤)' : mode === 2 ? 'VWAP(日曆)' : 'VWAP';
+    }
+    if (def.type === 'poc') {
+        const periodMode = inst.params.periodMode ?? 0;
+        if (periodMode === POC_PERIOD_SESSION_SPLIT) return 'POC(分盤)';
+        if (periodMode === POC_PERIOD_CALENDAR_DAY) return 'POC(日曆)';
+        if (periodMode === POC_PERIOD_WEEK) return 'POC(週)';
+        if (periodMode === POC_PERIOD_MONTH) return 'POC(月)';
+        if (periodMode === POC_PERIOD_VISIBLE) return 'POC(可視)';
+        return 'POC';
     }
     const args = def.params.map((p) => inst.params[p.key] ?? p.def);
     return args.length > 0 ? `${def.short}(${args.join(',')})` : def.short;

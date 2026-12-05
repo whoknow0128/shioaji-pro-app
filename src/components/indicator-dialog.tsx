@@ -607,6 +607,8 @@ export function IndicatorSettingsModal({
                                 const isBand = o.kind === 'band';
                                 const isBoxes = o.kind === 'boxes';
                                 const isZone = isBand || isBoxes;
+                                const hasPlotPicker =
+                                    !isZone && !def.computeProfiles;
                                 const isLine =
                                     isZone ||
                                     (s.plot !== 'histogram' &&
@@ -713,7 +715,7 @@ export function IndicatorSettingsModal({
                                                         />
                                                     )}
                                                 </button>
-                                                {!isZone && (
+                                                {hasPlotPicker && (
                                                     <button
                                                         className={
                                                             styles.plotBtn[
@@ -747,7 +749,7 @@ export function IndicatorSettingsModal({
                                                 }
                                             />
                                         )}
-                                        {plotFor === o.key && !isZone && (
+                                        {plotFor === o.key && hasPlotPicker && (
                                             <div
                                                 className={styles.plotMenu}
                                             >
