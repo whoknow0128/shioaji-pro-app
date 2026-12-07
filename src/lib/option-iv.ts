@@ -355,6 +355,7 @@ export function evaluateDayTradeOpportunity(input: {
     skew: number | null;
     recentPriceChange?: number | null;
     recentIvChange?: number | null;
+    symbol?: string;
 }): DayTradeOpportunity {
     const {
         priceChange,
@@ -363,6 +364,7 @@ export function evaluateDayTradeOpportunity(input: {
         skew,
         recentPriceChange = null,
         recentIvChange = null,
+        symbol = 'TXFR1',
     } = input;
 
     if (priceChange === null || ivChange === null) {
@@ -381,7 +383,7 @@ export function evaluateDayTradeOpportunity(input: {
     // 1. 價漲 + IV 擴張 => 偏多突破
     if (ivChange >= IV_DELTA_THRESHOLD && priceChange > 0) {
         const reasons = [
-            `TXFR1 +${priceChange.toFixed(0)}`,
+            `${symbol} +${priceChange.toFixed(0)}`,
             `ATM IV +${ivChange.toFixed(1)}%`,
         ];
         let s = 1;
@@ -396,7 +398,7 @@ export function evaluateDayTradeOpportunity(input: {
         return {
             bias: 'bull',
             title: highVol ? '偏多突破（帶量）' : '偏多順勢',
-            action: '順勢偏多 TXFR1 或買進價平／微價外 Call',
+            action: `順勢偏多 ${symbol} 或買進價平／微價外 Call`,
             reasons,
             caution: '若漲勢停滯且 ATM IV 急挫，留意假突破拉回',
             strength: clampStrength(s),
@@ -415,7 +417,7 @@ export function evaluateDayTradeOpportunity(input: {
         return {
             bias: 'bull',
             title: '急殺止穩（短多契機）',
-            action: '可輕倉試多 TXFR1 搶反彈，或改以賣權多頭價差',
+            action: `可輕倉試多 ${symbol} 搶反彈，或改以賣權多頭價差`,
             reasons: [
                 `近5分止跌 +${recentPriceChange.toFixed(0)}`,
                 `近5分 IV 回落 ${recentIvChange.toFixed(1)}%`,
@@ -428,7 +430,7 @@ export function evaluateDayTradeOpportunity(input: {
     // 3. 價跌 + IV 擴張 => 偏空加速
     if (ivChange >= IV_DELTA_THRESHOLD && priceChange < 0) {
         const reasons = [
-            `TXFR1 ${priceChange.toFixed(0)}`,
+            `${symbol} ${priceChange.toFixed(0)}`,
             `ATM IV +${ivChange.toFixed(1)}%`,
         ];
         let s = 1;
@@ -443,7 +445,7 @@ export function evaluateDayTradeOpportunity(input: {
         return {
             bias: 'bear',
             title: highVol ? '偏空急殺（帶量）' : '偏空防禦',
-            action: '順勢偏空 TXFR1 或買進價平／微價外 Put，暫不摸底',
+            action: `順勢偏空 ${symbol} 或買進價平／微價外 Put，暫不摸底`,
             reasons,
             caution: '若爆量止跌且 Put IV 開始回落，空單宜分批減碼',
             strength: clampStrength(s),
@@ -453,7 +455,7 @@ export function evaluateDayTradeOpportunity(input: {
     // 4. 價漲 + IV 收斂 => 緩漲／賣 Put 較有利
     if (ivChange <= -IV_DELTA_THRESHOLD && priceChange > 0) {
         const reasons = [
-            `TXFR1 +${priceChange.toFixed(0)}`,
+            `${symbol} +${priceChange.toFixed(0)}`,
             `ATM IV ${ivChange.toFixed(1)}%`,
         ];
         if (volRatio !== null && volRatio >= 1.2) {
@@ -462,7 +464,7 @@ export function evaluateDayTradeOpportunity(input: {
         return {
             bias: 'bull',
             title: '緩漲收斂（偏多／賣 Put）',
-            action: 'TXFR1 多單續抱；選擇權宜做 Sell Put，不追高 Call',
+            action: `${symbol} 多單續抱；選擇權宜做 Sell Put，不追高 Call`,
             reasons,
             caution: '波動持續收斂，追價買方容易賺指數賠時間價值',
             strength: volRatio !== null && volRatio >= 1.2 ? 2 : 1,
@@ -476,7 +478,7 @@ export function evaluateDayTradeOpportunity(input: {
             title: '波動收斂（區間／賣方）',
             action: '區間高低來回或選擇權賣方策略為主，不追突破單',
             reasons: [
-                `TXFR1 ${priceChange.toFixed(0)}`,
+                `${symbol} ${priceChange.toFixed(0)}`,
                 `ATM IV ${ivChange.toFixed(1)}%`,
             ],
             caution: '若突然爆量且 IV 由降轉升，需提防整理結束後噴出',
@@ -491,7 +493,7 @@ export function evaluateDayTradeOpportunity(input: {
             title: '偏空警戒（高 Skew）',
             action: '下檔避險買盤偏重，反彈遇壓宜偏空或保守因應',
             reasons: [
-                `TXFR1 ${priceChange.toFixed(0)}`,
+                `${symbol} ${priceChange.toFixed(0)}`,
                 `Skew +${skew.toFixed(1)}%`,
             ],
             caution: 'ATM IV 總幅尚未破 +0.4%，留意假跌破反抽',
@@ -526,7 +528,7 @@ export function evaluateDayTradeOpportunity(input: {
         title: '觀望等待方向',
         action: '價量與 IV 均在常態區間，等待爆量或 ΔIV 突破 ±0.4%',
         reasons: [
-            `TXFR1 ${priceChange > 0 ? '+' : ''}${priceChange.toFixed(0)}`,
+            `${symbol} ${priceChange > 0 ? '+' : ''}${priceChange.toFixed(0)}`,
             `ΔIV ${ivChange > 0 ? '+' : ''}${ivChange.toFixed(1)}%`,
         ],
         caution: '盤整期頻繁進出易磨損手續費與滑價',
@@ -623,10 +625,11 @@ const SCORE_EXIT = 15;
 
 export function computeStabilizedOpportunity(
     series: IvSeriesPoint[],
-    opts?: { confirmBars?: number; smoothWindow?: number },
+    opts?: { confirmBars?: number; smoothWindow?: number; symbol?: string },
 ): StabilizedOpportunity {
     const confirmBars = Math.max(1, Math.floor(opts?.confirmBars ?? 3));
     const smoothWindow = Math.max(1, Math.floor(opts?.smoothWindow ?? 5));
+    const symbol = opts?.symbol ?? 'TXFR1';
 
     if (series.length === 0) {
         return {
@@ -856,7 +859,7 @@ export function computeStabilizedOpportunity(
             return {
                 bias: 'bull',
                 title: '偏多突破（已確認）',
-                action: '順勢偏多 TXFR1 或買進價平／微價外 Call',
+                action: `順勢偏多 ${symbol} 或買進價平／微價外 Call`,
                 reasons,
                 caution: '若跌破 VWAP 或評分回落 +15 以下再退場觀望',
                 strength,
@@ -877,7 +880,7 @@ export function computeStabilizedOpportunity(
             return {
                 bias: 'bull',
                 title: '緩漲收斂（偏多／賣 Put）',
-                action: 'TXFR1 多單續抱；選擇權宜做 Sell Put，不追高 Call',
+                action: `${symbol} 多單續抱；選擇權宜做 Sell Put，不追高 Call`,
                 reasons,
                 caution: '波動持續收斂，追價買方容易賺指數賠時間價值',
                 strength,
@@ -920,7 +923,7 @@ export function computeStabilizedOpportunity(
             return {
                 bias: 'bear',
                 title: '偏空急殺（已確認）',
-                action: '順勢偏空 TXFR1 或買進價平／微價外 Put，暫不摸底',
+                action: `順勢偏空 ${symbol} 或買進價平／微價外 Put，暫不摸底`,
                 reasons,
                 caution: '若放量站回 VWAP 且 Put IV 回落，空單宜分批減碼',
                 strength,
@@ -1123,12 +1126,14 @@ export function detectFuturesOpportunities(
         lookback?: number;
         cooldownBars?: number;
         holdBars?: number;
+        symbol?: string;
     },
 ): FuturesOpportunitySnapshot {
     const smoothWindow = Math.max(1, Math.floor(opts?.smoothWindow ?? 5));
     const lookback = Math.max(8, Math.floor(opts?.lookback ?? 20));
     const cooldownBars = Math.max(1, Math.floor(opts?.cooldownBars ?? 10));
     const holdBars = Math.max(1, Math.floor(opts?.holdBars ?? 5));
+    const symbol = opts?.symbol ?? 'TXFR1';
 
     if (series.length === 0) {
         return {
@@ -1313,7 +1318,7 @@ export function detectFuturesOpportunities(
                 bias: 'bull',
                 title: strongVol ? '真突破做多（價量 IV 齊揚）' : '真突破做多（IV 確認）',
                 detail: `突破 ${rangeHigh.toFixed(0)} 且 IV 擴張`,
-                action: '價量與 IV 同步擴張，可順勢偏多 TXFR1 或等回測不破前高進場，停損守區間上緣',
+                action: `價量與 IV 同步擴張，可順勢偏多 ${symbol} 或等回測不破前高進場，停損守區間上緣`,
                 caution: '若拉升後 IV 快速折返、跌回突破點下方，防範假突破',
                 reasons: [
                     `突破區間上緣 ${rangeHigh.toFixed(0)}`,
@@ -1346,7 +1351,7 @@ export function detectFuturesOpportunities(
                 bias: 'bear',
                 title: strongVol ? '真跌破做空（價量 IV 急升）' : '真跌破做空（IV 確認）',
                 detail: `跌破 ${rangeLow.toFixed(0)} 且 IV 拉升`,
-                action: '跌破區間且 IV 同步拉升，賣壓擴散；順勢偏空 TXFR1、避免摸底，停損守區間下緣',
+                action: `跌破區間且 IV 同步拉升，賣壓擴散；順勢偏空 ${symbol}、避免摸底，停損守區間下緣`,
                 caution: '急殺後若出現爆量止跌且 Put IV 回落，空單宜分批獲利',
                 reasons: [
                     `跌破區間下緣 ${rangeLow.toFixed(0)}`,
@@ -1375,7 +1380,7 @@ export function detectFuturesOpportunities(
                     ? `盤整壓縮中 Call IV 先行拉升，掛單留意向上突破 ${rangeHigh.toFixed(0)} 的做多機會`
                     : bias === 'bear'
                       ? `盤整壓縮中 Put IV 先行拉升，警戒向下跌破 ${rangeLow.toFixed(0)} 的做空機會`
-                      : `TXFR1 狹幅盤整（${rangeLow.toFixed(0)}–${rangeHigh.toFixed(0)}）但 IV 急升，準備順應突破方向跟單`;
+                      : `${symbol} 狹幅盤整（${rangeLow.toFixed(0)}–${rangeHigh.toFixed(0)}）但 IV 急升，準備順應突破方向跟單`;
             matched = {
                 kind: 'pre_breakout',
                 bias,
@@ -1508,7 +1513,7 @@ export function detectFuturesOpportunities(
             kind: 'vol_underpriced',
             bias: 'neutral',
             title: '實際波動超車（趨勢思維）',
-            action: 'TXFR1 20m 實際震幅大於市場 IV 定價，行情容易延伸；順勢單可拉大移動停利、忌逆勢摸頭抄底',
+            action: `${symbol} 20m 實際震幅大於市場 IV 定價，行情容易延伸；順勢單可拉大移動停利、忌逆勢摸頭抄底`,
             caution: '波動放大時點差與滑價也較大，務必嚴格控管部位',
             reasons: baseReasons,
             strength: 2,

@@ -486,4 +486,35 @@ describe('IV-driven futures opportunity discovery radar', () => {
         );
         expect(detectFuturesOpportunities(underpriced).kind).toBe('vol_underpriced');
     });
+
+    it('uses the selected futures symbol in action and reason text', () => {
+        const base = Array.from({ length: 12 }, (_, i) => ({
+            price: 23000 + (i % 2 === 0 ? 6 : -6),
+            volume: 100,
+            callIv: 18.0,
+            putIv: 18.6,
+        }));
+        const breakout = Array.from({ length: 4 }, (_, i) => ({
+            price: 23030 + i * 12,
+            volume: 220,
+            callIv: 18.8 + i * 0.25,
+            putIv: 19.0 + i * 0.2,
+        }));
+        const res = detectFuturesOpportunities(
+            makeDetailedSeries([...base, ...breakout]),
+            { symbol: 'MXFR1' },
+        );
+        expect(res.action).toContain('MXFR1');
+        expect(res.action).not.toContain('TXFR1');
+
+        const opp = evaluateDayTradeOpportunity({
+            priceChange: 65,
+            ivChange: 0.7,
+            volRatio: 1.6,
+            skew: 0.3,
+            symbol: 'TMFR1',
+        });
+        expect(opp.action).toContain('TMFR1');
+        expect(opp.reasons[0]).toContain('TMFR1');
+    });
 });

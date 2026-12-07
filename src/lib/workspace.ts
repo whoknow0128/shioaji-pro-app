@@ -473,7 +473,7 @@ export const BLOCK_META: Record<
     },
     ivmonitor: {
         label: '價量＋IV 監控',
-        description: '台指期價量搭配臺指選 ATM IV 盤中變化與當沖狀態提示',
+        description: '大台／小台／微台價量搭配臺指選 ATM IV 盤中變化與當沖狀態提示',
         category: 'derivatives',
         pinnable: false,
         singleton: true,

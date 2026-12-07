@@ -1,8 +1,8 @@
 // src/components/iv-monitor-panel.tsx — 「價量＋IV 監控」當沖輔助面板
 //
-// 監控台指期（TXFR1）與臺指選擇權（TXO／週選）近價平合約：
+// 監控台指期家族（大台 TXFR1／小台 MXFR1／微台 TMFR1，預設 MXFR1）與臺指選擇權（TXO／週選）近價平合約：
 // 1. 頂部摘要卡＋價量×IV 狀態燈（突破擴張／恐慌急殺／緩漲收斂／波動收斂／波動平穩）
-// 2. 雙窗格同步走勢圖：上窗 TXFR1 1 分 K 價＋量；下窗盤中 ATM IV / Call IV / Put IV 曲線
+// 2. 雙窗格同步走勢圖：上窗期貨 1 分 K 價＋量；下窗盤中 ATM IV / Call IV / Put IV 曲線
 // 3. 近價平 ±3 檔（最多 7 檔）履約價表，點擊 Call / Put 可連動選取商品
 
 import {
@@ -79,7 +79,38 @@ import { RefreshButton } from './refresh-button';
 
 const EXPIRY_STORAGE_KEY = 'sj-pro-ivmonitor-expiry';
 const SOUND_STORAGE_KEY = 'sj-pro-ivmonitor-sound';
+const FUT_STORAGE_KEY = 'sj-pro-ivmonitor-fut';
 const ALERT_COOLDOWN_MS = 15_000;
+
+export const IV_MONITOR_FUTURES = [
+    { code: 'TXFR1', label: '大台', title: '臺股期貨近月（TXFR1）' },
+    { code: 'MXFR1', label: '小台', title: '小型臺指近月（MXFR1）' },
+    { code: 'TMFR1', label: '微台', title: '微型臺指近月（TMFR1）' },
+] as const;
+
+export type IvMonitorFutCode = (typeof IV_MONITOR_FUTURES)[number]['code'];
+export const DEFAULT_IV_MONITOR_FUT: IvMonitorFutCode = 'MXFR1';
+
+function isIvMonitorFutCode(v: string | null): v is IvMonitorFutCode {
+    return IV_MONITOR_FUTURES.some((f) => f.code === v);
+}
+
+function readStoredFut(): IvMonitorFutCode {
+    try {
+        const saved = localStorage.getItem(FUT_STORAGE_KEY);
+        return isIvMonitorFutCode(saved) ? saved : DEFAULT_IV_MONITOR_FUT;
+    } catch {
+        return DEFAULT_IV_MONITOR_FUT;
+    }
+}
+
+function saveStoredFut(code: IvMonitorFutCode) {
+    try {
+        localStorage.setItem(FUT_STORAGE_KEY, code);
+    } catch {
+        // ignore storage failures
+    }
+}
 
 type SessionMode = 'auto' | 'day' | 'night';
 
@@ -166,6 +197,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
     const [chainError, setChainError] = useState(false);
     const [reloadSeq, setReloadSeq] = useState(0);
     const [choice, setChoice] = useState<string | null>(() => readStoredExpiry());
+    const [futCode, setFutCode] = useState<IvMonitorFutCode>(() => readStoredFut());
     const [sessionMode, setSessionMode] = useState<SessionMode>('auto');
     const [soundAlertOn, setSoundAlertOn] = useState<boolean>(() => readStoredSound());
 
@@ -207,18 +239,18 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
         [contracts, expiry],
     );
 
-    // TXFR1 即時行情＋初始快照
-    const txfQuote = useQuote('TXFR1');
+    // 所選台指期貨（TXFR1 / MXFR1 / TMFR1）即時行情＋初始快照
+    const txfQuote = useQuote(futCode);
     const txfContractQuery = useQuery<ContractInfo>(
-        useCallback(() => ensureContract('TXFR1', 'FUT'), []),
-        'ivmonitor-txfr1-contract',
+        useCallback(() => ensureContract(futCode, 'FUT'), [futCode]),
+        `ivmonitor-${futCode}-contract`,
     );
     const txfSnapQuery = useQuery<Snapshot[]>(
         useCallback(async () => {
-            const c = await ensureContract('TXFR1', 'FUT');
+            const c = await ensureContract(futCode, 'FUT');
             return fetchSnapshots([c]);
-        }, []),
-        'ivmonitor-txfr1-snap',
+        }, [futCode]),
+        `ivmonitor-${futCode}-snap`,
     );
     const txfSnap = txfSnapQuery.data?.[0];
 
@@ -291,7 +323,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
         loading: optLoading,
     } = useLiveSnapshots(nearContracts);
 
-    // 盤中 1 分 K 回補（TXFR1 + ATM Call + ATM Put）
+    // 盤中 1 分 K 回補（所選期貨 + ATM Call + ATM Put）
     const [kbarState, setKbarState] = useState<{
         fut: Candle[];
         call: Candle[];
@@ -475,8 +507,8 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
     );
 
     const radar = useMemo(
-        () => detectFuturesOpportunities(closedSeries),
-        [closedSeries],
+        () => detectFuturesOpportunities(closedSeries, { symbol: futCode }),
+        [closedSeries, futCode],
     );
 
     const vwapSeries = useMemo(() => computeSessionVwap(series), [series]);
@@ -560,7 +592,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
     useEffect(() => {
         lastEventKeyRef.current = null;
         eventBaselineReadyRef.current = false;
-    }, [expiry, sessionMode, reloadSeq]);
+    }, [futCode, expiry, sessionMode, reloadSeq]);
 
     useEffect(() => {
         if (series.length === 0) return;
@@ -1019,6 +1051,27 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
                         saveStoredExpiry(k);
                     }}
                 />
+                <div className={styles.sessionGroup} role="group" aria-label="期貨標的">
+                    {IV_MONITOR_FUTURES.map((f) => (
+                        <button
+                            key={f.code}
+                            type="button"
+                            className={
+                                styles.sessionBtn[
+                                    futCode === f.code ? 'active' : 'normal'
+                                ]
+                            }
+                            aria-pressed={futCode === f.code}
+                            title={f.title}
+                            onClick={() => {
+                                setFutCode(f.code);
+                                saveStoredFut(f.code);
+                            }}
+                        >
+                            {f.label}
+                        </button>
+                    ))}
+                </div>
                 <div className={styles.sessionGroup} role="group" aria-label="時段">
                     {(
                         [
@@ -1083,7 +1136,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
 
             <div className={styles.summaryGrid}>
                 <div className={styles.card}>
-                    <div className={styles.cardLabel}>TXFR1 價量</div>
+                    <div className={styles.cardLabel}>{futCode} 價量</div>
                     <div className={styles.cardRow}>
                         <span className={`${styles.cardValue} ${panel.dirText[priceDir]}`}>
                             {txfPrice !== null ? fmtPrice(txfPrice) : '—'}
@@ -1182,10 +1235,10 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
                         <button
                             type="button"
                             className={styles.oppLinkBtn}
-                            onClick={() => onPick('TXFR1')}
-                            title="切換連動商品至 TXFR1"
+                            onClick={() => onPick(futCode)}
+                            title={`切換連動商品至 ${futCode}`}
                         >
-                            TXFR1
+                            {futCode}
                         </button>
                     </div>
                 </div>
@@ -1224,7 +1277,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
                             className={styles.legendDot}
                             style={{ background: chartColors.crosshair }}
                         />
-                        TXFR1
+                        {futCode}
                     </span>
                     <span>
                         <i
