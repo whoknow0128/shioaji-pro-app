@@ -44,16 +44,17 @@ export function kbarsToCandles(k: KBars): Candle[] {
 }
 
 /** 日／週／月等跨日週期（minutes >= 1440）的 K 棒時間桶（牆鐘編碼秒數） */
-export function macroBucketTime(timeSec: number, minutes: number): number {
+export function macroBucketTime(timeSec: number, minutes: number, dayShiftSec = 0): number {
+    const shifted = timeSec + dayShiftSec;
     if (minutes >= 43200) {
-        const d = new Date(timeSec * 1000);
+        const d = new Date(shifted * 1000);
         return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
     }
     if (minutes >= 10080) {
         // Epoch (1970-01-01) is Thursday. Shift by 4 days to align to Monday.
-        return Math.floor((timeSec - 4 * 86400) / 604800) * 604800 + 4 * 86400;
+        return Math.floor((shifted - 4 * 86400) / 604800) * 604800 + 4 * 86400;
     }
-    return Math.floor(timeSec / 86400) * 86400;
+    return Math.floor(shifted / 86400) * 86400;
 }
 
 // Aggregate 1-minute candles into N-minute, daily, weekly, or monthly bars.
@@ -61,7 +62,10 @@ export function macroBucketTime(timeSec: number, minutes: number): number {
 // N 分 K 必須沿用同一慣例：ceil 到桶的收盤 label（5 分 K = 08:50、
 // 08:55…13:45，08:50 那根 = label 08:46–08:50）。floor 會整體早移
 // 一分鐘且開盤桶只剩 4 根。日 K 維持日曆日、週 K 對齊週一、月 K 對齊每月 1 日。
-export function aggregate(candles: Candle[], minutes: number): Candle[] {
+// dayShiftSec：日／週／月 K 分桶前先加的位移 — 美股交易日在美東 21:00 換日，夜盤
+// 21:00–24:00 的 1 分 K 要歸下一個交易日（us-quotes US_TRADING_DAY_SHIFT_SEC）；
+// 台股不帶（依日曆日）
+export function aggregate(candles: Candle[], minutes: number, dayShiftSec = 0): Candle[] {
     if (minutes <= 1) return candles;
     const out: Candle[] = [];
     let cur: Candle | null = null;
@@ -69,7 +73,7 @@ export function aggregate(candles: Candle[], minutes: number): Candle[] {
     for (const c of candles) {
         const bucket =
             minutes >= 1440
-                ? macroBucketTime(c.time, minutes)
+                ? macroBucketTime(c.time, minutes, dayShiftSec)
                 : Math.ceil(c.time / bucketSec) * bucketSec;
         if (!cur || cur.time !== bucket) {
             if (cur) out.push(cur);
