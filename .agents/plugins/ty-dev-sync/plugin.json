@@ -1,0 +1,9 @@
+{
+  "name": "ty-dev-sync",
+  "displayName": "ty_dev Sync",
+  "version": "1.0.0",
+  "description": "專案內自訂 Subagent：從 origin fetch 最新 main 分支並安全地 merge 到 ty_dev。",
+  "suggestedPrompts": [
+    "請使用 merge-main-to-ty-dev subagent fetch main 並 merge 到 ty_dev"
+  ]
+}
