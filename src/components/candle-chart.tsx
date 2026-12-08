@@ -788,11 +788,18 @@ export function CandleChart({
                     labelBackgroundColor: c.labelBg,
                 },
             },
-            rightPriceScale: { borderColor: c.border },
+            rightPriceScale: {
+                borderColor: c.border,
+                // 預設縮小上下留白（預設 0.2/0.1），讓 K 棒更飽滿且避開底部成交量
+                scaleMargins: { top: 0.06, bottom: 0.14 },
+            },
             timeScale: {
                 borderColor: c.border,
                 timeVisible: true,
                 secondsVisible: false,
+                // 預設 K 棒寬度與右側留白（預設 6 / 0），確保初始檢視清晰可讀
+                barSpacing: 12,
+                rightOffset: 8,
             },
             autoSize: true,
         });
