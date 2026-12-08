@@ -284,6 +284,7 @@ export const triggerRow = style({
     display: 'flex',
     alignItems: 'center',
     gap: '4px',
+    width: 'fit-content',
     padding: '1px 6px',
     background: vars.color.panelRaised,
     border: `1px solid ${vars.color.border}`,
