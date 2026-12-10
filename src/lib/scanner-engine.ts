@@ -4,12 +4,12 @@ import { onAnyTick } from './stream';
 import { notify, placeQuickOrder } from './trade';
 import { claimExecutor, isExecutor, isMainWindow } from './main-window-commands';
 import { isChildWindow } from './window-role';
-import { getScanTargets, recordScannerTrigger, updateScanTarget, formatTargetConditions } from './scanner-store';
-import type { ScanTarget } from './scanner-store';
+import { getScanTargets, recordScannerTrigger, updateScanTarget, formatTargetConditions, timeframeLabel } from './scanner-store';
+import type { ScanCondition, ScanTarget } from './scanner-store';
 import { fetchKbars } from './shioaji';
 import { kbarsToCandles, wallClockToUtc, wallClockToUtcPrecise, nowWallClockUtc, dateStrOffset, aggregate } from './utils/kbars';
 import { twCandleMinuteLabel } from './chart-trade';
-import { sma, stoch } from './indicators';
+import { rsi, sma, stoch } from './indicators';
 import { isDaySessionTick, filterDaySession } from './intraday-session';
 import {
     OPENING_VOL_TIMEFRAMES,
@@ -31,6 +31,7 @@ const targetContracts = new Map<string, ContractBase>();
 const targetSecTypes = new Map<string, SecurityType>();
 const lastPrices = new Map<string, number>();
 const targetKbars = new Map<string, Candle[]>();
+const targetKbarCaps = new Map<string, number>();
 const fetchedKbarDays = new Map<string, { days: number; dayStartSec: number }>();
 const fetchingKbars = new Set<string>();
 const openingCandles = new Map<string, Candle[]>();
@@ -48,6 +49,8 @@ const INDICATOR_TYPES = new Set([
     'ma_above', 'ma_below',
     'kd_k_above', 'kd_k_below',
     'kd_d_above', 'kd_d_below',
+    'rsi_cross_up', 'rsi_cross_down',
+    'rsi_above', 'rsi_below',
 ]);
 
 function getOpeningBaseline(
@@ -95,6 +98,7 @@ export async function syncScannerSubscriptions() {
             retainers.delete(code);
             targetContracts.delete(code);
             targetKbars.delete(code);
+            targetKbarCaps.delete(code);
             targetSecTypes.delete(code);
             fetchedKbarDays.delete(code);
             openingCandles.delete(code);
@@ -144,9 +148,16 @@ export async function syncScannerSubscriptions() {
                 if (INDICATOR_TYPES.has(c.type)) {
                     needIndicators = true;
                     const tf = Number(c.params?.timeframe || 1);
+                    const period = Math.max(
+                        2,
+                        Number(c.params?.rsi_period ?? c.params?.ma_period ?? c.params?.kd_period ?? 14) || 14,
+                    );
                     let days = 5;
-                    if (tf >= 10080) days = 60;
-                    else if (tf >= 1440) days = 30;
+                    if (tf >= 10080) days = Math.min(360, Math.max(180, period * 14));
+                    else if (tf >= 1440) days = Math.min(240, Math.max(90, period * 5));
+                    else if (tf >= 60) days = Math.min(60, Math.max(20, Math.ceil(period * 1.5)));
+                    else if (tf >= 30) days = Math.min(30, Math.max(10, period));
+                    else if (tf >= 15) days = Math.max(7, Math.ceil(period * 0.5));
                     maxDays = Math.max(maxDays, days);
                 } else if (c.type === 'opening_vol_spike') {
                     needOpeningVol = true;
@@ -171,7 +182,9 @@ export async function syncScannerSubscriptions() {
                 });
                 const candles = kbarsToCandles(res);
                 if (needIndicators) {
-                    targetKbars.set(code, candles.length > 1500 ? candles.slice(-1500) : [...candles]);
+                    const cap = Math.min(Math.max(1500, maxDays * 500), 60_000);
+                    targetKbarCaps.set(code, cap);
+                    targetKbars.set(code, candles.length > cap ? candles.slice(-cap) : [...candles]);
                 }
                 if (needOpeningVol) {
                     openingCandles.set(code, candles);
@@ -197,10 +210,47 @@ export function scheduleScannerSync() {
     }, 100);
 }
 
+export function evaluateRsiCondition(
+    cond: ScanCondition,
+    candles: Candle[],
+): { met: boolean; note?: string } {
+    const th = cond.threshold;
+    if (typeof th !== 'number' || !Number.isFinite(th)) return { met: false };
+    const timeframe = Number(cond.params?.timeframe || 1);
+    const period = Math.max(2, Math.floor(Number(cond.params?.rsi_period) || 14));
+    const aggCandles = aggregate(candles, timeframe);
+    const rsiVals = rsi(aggCandles, period);
+    const tfText = timeframeLabel(timeframe);
+
+    if (cond.type === 'rsi_above' || cond.type === 'rsi_below') {
+        const currRsi = rsiVals[rsiVals.length - 1]?.value;
+        if (currRsi === undefined) return { met: false };
+        const met = cond.type === 'rsi_above' ? currRsi > th : currRsi < th;
+        return met ? { met: true, note: `${tfText} RSI(${period}) = ${currRsi.toFixed(2)}` } : { met: false };
+    }
+
+    if (rsiVals.length >= 2) {
+        const prevRsi = rsiVals[rsiVals.length - 2]?.value;
+        const currRsi = rsiVals[rsiVals.length - 1]?.value;
+        if (prevRsi !== undefined && currRsi !== undefined) {
+            const met =
+                cond.type === 'rsi_cross_up'
+                    ? prevRsi <= th && currRsi > th
+                    : cond.type === 'rsi_cross_down'
+                      ? prevRsi >= th && currRsi < th
+                      : false;
+            return met
+                ? { met: true, note: `${tfText} RSI(${period}): ${prevRsi.toFixed(2)} -> ${currRsi.toFixed(2)}` }
+                : { met: false };
+        }
+    }
+    return { met: false };
+}
+
 /**
  * 傾聽系統中所有的 Tick 更新（僅於主視窗執行者啟動時訂閱）
  */
-function handleScannerTick(tick: SseTick) {
+export function handleScannerTick(tick: SseTick) {
     // SseTick.close is a string in shioaji 1.7
     const price = Number(tick.close);
     if (!Number.isFinite(price)) return;
@@ -237,8 +287,9 @@ function handleScannerTick(tick: SseTick) {
         }
 
         // Keep memory bounded
-        if (candles.length > 1500) {
-            candles.splice(0, 500);
+        const cap = targetKbarCaps.get(tick.code) ?? 1500;
+        if (candles.length > cap) {
+            candles.splice(0, candles.length - cap);
         }
     }
 
@@ -293,7 +344,7 @@ function evaluateTargetsForCode(
             }
 
             let allMet = true;
-            const openingNotes: string[] = [];
+            const extraNotes: string[] = [];
 
             let currentCandles = candles;
             if (currentCandles && secType && t.session === 'day') {
@@ -345,6 +396,10 @@ function evaluateTargetsForCode(
                             else if (cond.type === 'kd_d_below') met = (currD < th);
                         }
                     }
+                } else if (['rsi_cross_up', 'rsi_cross_down', 'rsi_above', 'rsi_below'].includes(cond.type) && currentCandles) {
+                    const res = evaluateRsiCondition(cond, currentCandles);
+                    met = res.met;
+                    if (res.note) extraNotes.push(res.note);
                 } else if (cond.type === 'opening_vol_spike' && fullOpening) {
                     const tf = normalizeOpeningTimeframe(cond.params?.timeframe);
                     const lookbackDays = Math.max(1, Math.floor(Number(cond.params?.lookback_days) || 20));
@@ -372,7 +427,7 @@ function evaluateTargetsForCode(
                     if (met && res.baselineVolume !== null && res.ratio !== null) {
                         const tfText = tf >= 1440 ? '日收盤(13:05)' : `${tf}分K首棒`;
                         const baseText = baselineKind === 'p90' ? 'P90高標' : '中位數';
-                        openingNotes.push(
+                        extraNotes.push(
                             `${tfText} 今量 ${Math.round(res.todayVolume).toLocaleString()} / 近${res.sampleCount}日${baseText} ${Math.round(res.baselineVolume).toLocaleString()} (${res.ratio.toFixed(2)}x${res.exceededPct !== null ? `，贏過${res.exceededPct}%交易日` : ''})`,
                         );
                     }
@@ -396,7 +451,7 @@ function evaluateTargetsForCode(
                 }
 
                 const actionText = t.action === 'trade' ? '並已嘗試送單' : '發出警示';
-                const extraLine = openingNotes.length > 0 ? `\n${openingNotes.join('\n')}` : '';
+                const extraLine = extraNotes.length > 0 ? `\n${extraNotes.join('\n')}` : '';
                 const summary = `${formatTargetConditions(t)}${extraLine}\n${actionText}`;
 
                 recordScannerTrigger({

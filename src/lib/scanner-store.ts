@@ -5,7 +5,7 @@ export interface ScanCondition {
     id: string; // 單一條件的唯一 ID
     type: string; // 條件類型
     threshold?: number;
-    params?: Record<string, any>; // timeframe, ma_period, kd_period
+    params?: Record<string, any>; // timeframe, ma_period, kd_period, rsi_period
 }
 
 export interface ScanTarget {
@@ -342,6 +342,10 @@ export const formatSingleCondition = (c: any) => {
         case 'kd_k_below': return `${prefix}K值小於 ${c.threshold} (KD:${c.params?.kd_period || 9})`;
         case 'kd_d_above': return `${prefix}D值大於 ${c.threshold} (KD:${c.params?.kd_period || 9})`;
         case 'kd_d_below': return `${prefix}D值小於 ${c.threshold} (KD:${c.params?.kd_period || 9})`;
+        case 'rsi_cross_up': return `${prefix}RSI(${c.params?.rsi_period || 14}) 向上突破 ${c.threshold}`;
+        case 'rsi_cross_down': return `${prefix}RSI(${c.params?.rsi_period || 14}) 向下跌破 ${c.threshold}`;
+        case 'rsi_above': return `${prefix}RSI(${c.params?.rsi_period || 14}) 大於 ${c.threshold}`;
+        case 'rsi_below': return `${prefix}RSI(${c.params?.rsi_period || 14}) 小於 ${c.threshold}`;
         case 'opening_vol_spike': {
             const tf = normalizeOpeningTimeframe(c.params?.timeframe);
             const tfLabel = tf >= 1440 ? '日收盤 13:05檢查' : `${tf}分K收棒`;

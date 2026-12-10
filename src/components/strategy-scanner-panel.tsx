@@ -1,8 +1,28 @@
 import { useState } from 'react';
-import { useScanTargets, useScannerHistory, clearScannerHistory, addScanTarget, removeScanTarget, toggleScanTargetActive, updateScanTarget, formatTargetConditions, formatSingleCondition } from '../lib/scanner-store';
+import { useScanTargets, useScannerHistory, clearScannerHistory, addScanTarget, removeScanTarget, toggleScanTargetActive, updateScanTarget, formatTargetConditions, formatSingleCondition, type ScanCondition } from '../lib/scanner-store';
 import { normalizeOpeningTimeframe, type OpeningVolBaselineKind } from '../lib/opening-volume';
 import { Trash2, Play, Pause, Plus, Repeat, Bell } from 'lucide-react';
 import { notify } from '../lib/trade';
+
+const MA_CONDITIONS = new Set(['ma_cross_up', 'ma_cross_down', 'ma_above', 'ma_below']);
+const KD_CONDITIONS = new Set([
+    'kd_cross_up', 'kd_cross_down',
+    'kd_k_cross_up', 'kd_k_cross_down',
+    'kd_d_cross_up', 'kd_d_cross_down',
+    'kd_k_above', 'kd_k_below',
+    'kd_d_above', 'kd_d_below',
+]);
+const RSI_CONDITIONS = new Set(['rsi_cross_up', 'rsi_cross_down', 'rsi_above', 'rsi_below']);
+const INDICATOR_CONDITIONS = new Set([...MA_CONDITIONS, ...KD_CONDITIONS, ...RSI_CONDITIONS]);
+const THRESHOLD_CONDITIONS = new Set([
+    'above', 'below',
+    'kd_k_cross_up', 'kd_k_cross_down',
+    'kd_d_cross_up', 'kd_d_cross_down',
+    'kd_k_above', 'kd_k_below',
+    'kd_d_above', 'kd_d_below',
+    'rsi_cross_up', 'rsi_cross_down',
+    'rsi_above', 'rsi_below',
+]);
 
 export function StrategyScannerPanel() {
     const targets = useScanTargets();
@@ -10,7 +30,7 @@ export function StrategyScannerPanel() {
     const [code, setCode] = useState('2330');
     
     // 建立策略的暫存條件列表
-    const [stagedConditions, setStagedConditions] = useState<any[]>([]);
+    const [stagedConditions, setStagedConditions] = useState<ScanCondition[]>([]);
     
     // 目前表單的單一條件
     const [threshold, setThreshold] = useState('1000');
@@ -19,6 +39,7 @@ export function StrategyScannerPanel() {
     const [quantity, setQuantity] = useState('1');
     const [maPeriod, setMaPeriod] = useState('5');
     const [kdPeriod, setKdPeriod] = useState('9');
+    const [rsiPeriod, setRsiPeriod] = useState('14');
     const [timeframe, setTimeframe] = useState('1');
     const [lookbackDays, setLookbackDays] = useState('20');
     const [volBaseline, setVolBaseline] = useState<OpeningVolBaselineKind>('p90');
@@ -27,14 +48,17 @@ export function StrategyScannerPanel() {
     const [session, setSession] = useState<'all'|'day'|'night'>('all');
 
     const handleAddCondition = () => {
-        const needsThreshold = ['above', 'below', 'kd_k_cross_up', 'kd_k_cross_down', 'kd_d_cross_up', 'kd_d_cross_down', 'ma_above', 'ma_below', 'kd_k_above', 'kd_k_below', 'kd_d_above', 'kd_d_below'].includes(conditionType);
-        if (needsThreshold && !threshold) return;
+        const needsThreshold = THRESHOLD_CONDITIONS.has(conditionType);
+        if (needsThreshold && (threshold.trim() === '' || !Number.isFinite(Number(threshold)))) return;
+        const thresholdNum = Number(threshold);
+        if (RSI_CONDITIONS.has(conditionType) && (thresholdNum < 0 || thresholdNum > 100)) return;
         
         const params: Record<string, any> = {};
-        if (conditionType.startsWith('ma_')) params.ma_period = Number(maPeriod);
-        if (conditionType.startsWith('kd_')) params.kd_period = Number(kdPeriod);
+        if (MA_CONDITIONS.has(conditionType)) params.ma_period = Math.max(1, Math.floor(Number(maPeriod) || 5));
+        if (KD_CONDITIONS.has(conditionType)) params.kd_period = Math.max(1, Math.floor(Number(kdPeriod) || 9));
+        if (RSI_CONDITIONS.has(conditionType)) params.rsi_period = Math.max(2, Math.floor(Number(rsiPeriod) || 14));
         
-        if (['ma_cross_up', 'ma_cross_down', 'kd_cross_up', 'kd_cross_down', 'kd_k_cross_up', 'kd_k_cross_down', 'kd_d_cross_up', 'kd_d_cross_down', 'ma_above', 'ma_below', 'kd_k_above', 'kd_k_below', 'kd_d_above', 'kd_d_below'].includes(conditionType)) {
+        if (INDICATOR_CONDITIONS.has(conditionType)) {
             params.timeframe = Number(timeframe);
         } else if (conditionType === 'opening_vol_spike') {
             params.timeframe = normalizeOpeningTimeframe(timeframe);
@@ -46,7 +70,7 @@ export function StrategyScannerPanel() {
         setStagedConditions([...stagedConditions, {
             id: `cond-${Date.now()}`,
             type: conditionType,
-            threshold: needsThreshold ? Number(threshold) : undefined,
+            threshold: needsThreshold ? thresholdNum : undefined,
             params
         }]);
     };
@@ -68,9 +92,10 @@ export function StrategyScannerPanel() {
         setStagedConditions([]); // 重置暫存區
     };
 
-    const isIndicator = ['ma_cross_up', 'ma_cross_down', 'kd_cross_up', 'kd_cross_down', 'kd_k_cross_up', 'kd_k_cross_down', 'kd_d_cross_up', 'kd_d_cross_down', 'ma_above', 'ma_below', 'kd_k_above', 'kd_k_below', 'kd_d_above', 'kd_d_below'].includes(conditionType);
+    const isIndicator = INDICATOR_CONDITIONS.has(conditionType);
     const isOpeningVol = conditionType === 'opening_vol_spike';
-    const needsThresholdInput = ['above', 'below', 'kd_k_cross_up', 'kd_k_cross_down', 'kd_d_cross_up', 'kd_d_cross_down', 'kd_k_above', 'kd_k_below', 'kd_d_above', 'kd_d_below'].includes(conditionType);
+    const isRsi = RSI_CONDITIONS.has(conditionType);
+    const needsThresholdInput = THRESHOLD_CONDITIONS.has(conditionType);
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '8px', overflowY: 'auto' }}>
@@ -97,6 +122,12 @@ export function StrategyScannerPanel() {
                             if (next === 'opening_vol_spike' && !['15', '30', '60', '1440'].includes(timeframe)) {
                                 setTimeframe('15');
                             }
+                            if (RSI_CONDITIONS.has(next)) {
+                                const curr = Number(threshold);
+                                if (threshold.trim() === '' || !Number.isFinite(curr) || curr < 0 || curr > 100) {
+                                    setThreshold(next === 'rsi_cross_up' || next === 'rsi_below' ? '30' : '70');
+                                }
+                            }
                         }}
                         style={{ padding: '4px' }}
                     >
@@ -111,6 +142,8 @@ export function StrategyScannerPanel() {
                             <option value="kd_k_cross_down">K值向下跌破</option>
                             <option value="kd_d_cross_up">D值向上突破</option>
                             <option value="kd_d_cross_down">D值向下跌破</option>
+                            <option value="rsi_cross_up">RSI 向上突破</option>
+                            <option value="rsi_cross_down">RSI 向下跌破</option>
                         </optgroup>
                         <optgroup label="持續狀態 (State/Filter)">
                             <option value="ma_above">價格大於 MA</option>
@@ -119,6 +152,8 @@ export function StrategyScannerPanel() {
                             <option value="kd_k_below">K值小於</option>
                             <option value="kd_d_above">D值大於</option>
                             <option value="kd_d_below">D值小於</option>
+                            <option value="rsi_above">RSI 大於</option>
+                            <option value="rsi_below">RSI 小於</option>
                         </optgroup>
                         <optgroup label="量能異常 (Volume)">
                             <option value="opening_vol_spike">開盤首棒爆量 (現貨 09:00)</option>
@@ -128,7 +163,9 @@ export function StrategyScannerPanel() {
                     {needsThresholdInput && (
                         <input 
                             type="number" 
-                            placeholder={conditionType.startsWith('kd_') ? "觸發值" : "觸發價"} 
+                            min={isRsi ? 0 : undefined}
+                            max={isRsi ? 100 : undefined}
+                            placeholder={conditionType.startsWith('kd_') || isRsi ? "觸發值" : "觸發價"} 
                             value={threshold} 
                             onChange={e => setThreshold(e.target.value)} 
                             style={{ width: '80px', padding: '4px' }}
@@ -220,6 +257,20 @@ export function StrategyScannerPanel() {
                                 type="number" 
                                 value={kdPeriod} 
                                 onChange={e => setKdPeriod(e.target.value)} 
+                                style={{ width: '60px', padding: '4px' }}
+                            />
+                        </div>
+                    )}
+
+                    {isRsi && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <span>RSI天數:</span>
+                            <input
+                                type="number"
+                                min="2"
+                                max="100"
+                                value={rsiPeriod}
+                                onChange={e => setRsiPeriod(e.target.value)}
                                 style={{ width: '60px', padding: '4px' }}
                             />
                         </div>

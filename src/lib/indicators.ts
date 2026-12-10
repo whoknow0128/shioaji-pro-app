@@ -391,7 +391,7 @@ export function rsi(bars: Candle[], period = 14): IndicatorPoint[] {
         const g = avgG[i];
         const l = avgL[i];
         if (g === undefined || l === undefined) continue;
-        const v = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+        const v = l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
         out.push({ time: bars[i + 1]!.time, value: v });
     }
     return out;

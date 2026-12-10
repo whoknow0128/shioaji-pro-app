@@ -114,4 +114,35 @@ describe('scanner-store', () => {
             status: 'monitoring',
         });
     });
+
+    it('formats RSI conditions with timeframe, period, and threshold', async () => {
+        const store = await import('./scanner-store');
+        expect(store.formatSingleCondition({
+            id: 'r1',
+            type: 'rsi_cross_up',
+            threshold: 30,
+            params: { timeframe: 15, rsi_period: 14 },
+        })).toBe('[15分K] RSI(14) 向上突破 30');
+
+        expect(store.formatSingleCondition({
+            id: 'r2',
+            type: 'rsi_cross_down',
+            threshold: 70,
+            params: { timeframe: 60, rsi_period: 6 },
+        })).toBe('[60分K] RSI(6) 向下跌破 70');
+
+        expect(store.formatSingleCondition({
+            id: 'r3',
+            type: 'rsi_above',
+            threshold: 75,
+            params: { timeframe: 1440, rsi_period: 14 },
+        })).toBe('[日K] RSI(14) 大於 75');
+
+        expect(store.formatSingleCondition({
+            id: 'r4',
+            type: 'rsi_below',
+            threshold: 25,
+            params: { timeframe: 5, rsi_period: 12 },
+        })).toBe('[5分K] RSI(12) 小於 25');
+    });
 });
