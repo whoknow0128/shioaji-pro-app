@@ -1,7 +1,13 @@
 // GappedLinePrimitive 與 addIndicatorLineSeries 單元測試：
 // 驗證含缺值（如 SuperTrend 多空切換）的折線會依連續區段分開描線，不會跨過空白段連成直線。
 import { describe, expect, it, vi } from 'vitest';
-import { addIndicatorLineSeries, GappedLinePrimitive, hasLineGaps } from './gapped-line';
+import {
+    addIndicatorLineSeries,
+    createPaneLevelLines,
+    GappedLinePrimitive,
+    hasLineGaps,
+    levelAutoscaleOption,
+} from './gapped-line';
 import { supertrend, type IndicatorPoint } from './indicators';
 import type { Candle } from './types/market';
 
@@ -289,5 +295,68 @@ describe('addIndicatorLineSeries', () => {
         expect(calls[2]!.opts.lineVisible).toBe(false);
         expect(calls[2]!.opts.pointMarkersVisible).toBe(true);
         expect(calls[2]!.primitives).toHaveLength(0);
+    });
+});
+
+describe('sub-pane reference level helpers', () => {
+    it('expands autoscale range to always include reference levels such as RSI 30 and 70', () => {
+        expect(levelAutoscaleOption(undefined)).toEqual({});
+        expect(levelAutoscaleOption([])).toEqual({});
+
+        const opt = levelAutoscaleOption([30, 70]);
+        expect(opt.autoscaleInfoProvider).toBeDefined();
+
+        // Narrow RSI range [45, 60] expands to [30, 70]
+        expect(
+            opt.autoscaleInfoProvider!(() => ({
+                priceRange: { minValue: 45, maxValue: 60 },
+            })),
+        ).toEqual({
+            priceRange: { minValue: 30, maxValue: 70 },
+        });
+
+        // Extreme RSI range [18, 85] stays [18, 85]
+        expect(
+            opt.autoscaleInfoProvider!(() => ({
+                priceRange: { minValue: 18, maxValue: 85 },
+            })),
+        ).toEqual({
+            priceRange: { minValue: 18, maxValue: 85 },
+        });
+    });
+
+    it('creates dashed price lines with visible axis labels for each level', () => {
+        const lines: Record<string, unknown>[] = [];
+        const fakeSeries = {
+            createPriceLine: (o: Record<string, unknown>) => lines.push(o),
+        };
+        createPaneLevelLines(
+            fakeSeries as never,
+            [30, 70],
+            { text: '#7e8798', labelBg: '#10131a' },
+            'rgba(126, 135, 152, 0.55)',
+        );
+        expect(lines).toEqual([
+            {
+                price: 30,
+                color: 'rgba(126, 135, 152, 0.55)',
+                lineWidth: 1,
+                lineStyle: 2,
+                axisLabelVisible: true,
+                axisLabelColor: '#10131a',
+                axisLabelTextColor: '#7e8798',
+                title: '',
+            },
+            {
+                price: 70,
+                color: 'rgba(126, 135, 152, 0.55)',
+                lineWidth: 1,
+                lineStyle: 2,
+                axisLabelVisible: true,
+                axisLabelColor: '#10131a',
+                axisLabelTextColor: '#7e8798',
+                title: '',
+            },
+        ]);
     });
 });

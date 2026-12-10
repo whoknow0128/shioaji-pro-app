@@ -12,7 +12,6 @@ import {
     createChart,
     HistogramSeries,
     LineSeries,
-    LineStyle,
     type IChartApi,
     type IPriceLine,
     type ISeriesApi,
@@ -111,7 +110,11 @@ import { boxColors, PriceBoxPrimitive } from '../lib/price-box';
 import { SessionVolumeProfilePrimitive } from '../lib/poc-profile-primitive';
 import type { SessionVolumeProfileData } from '../lib/indicators-poc';
 import type { PriceZone } from '../lib/fvg-gap';
-import { addIndicatorLineSeries } from '../lib/gapped-line';
+import {
+    addIndicatorLineSeries,
+    createPaneLevelLines,
+    levelAutoscaleOption,
+} from '../lib/gapped-line';
 import { notify, placeQuickOrder } from '../lib/trade';
 import { captureServerMode } from '../lib/server-info-store';
 import {
@@ -1909,11 +1912,15 @@ export function CandleChart({
                     });
                     continue;
                 }
+                const levelAutoscale =
+                    pane > 0 && !firstSeries
+                        ? levelAutoscaleOption(def.levels)
+                        : {};
                 let s: ISeriesApi<'Line' | 'Histogram' | 'Area'>;
                 if (st.plot === 'histogram') {
                     s = chart.addSeries(
                         HistogramSeries,
-                        { color, ...labelOpts, ...priceFormatOpt },
+                        { color, ...labelOpts, ...priceFormatOpt, ...levelAutoscale },
                         pane,
                     );
                     s.setData(
@@ -1943,6 +1950,7 @@ export function CandleChart({
                             crosshairMarkerVisible: false,
                             ...labelOpts,
                             ...priceFormatOpt,
+                            ...levelAutoscale,
                         },
                         pane,
                     );
@@ -1958,7 +1966,7 @@ export function CandleChart({
                             width: st.width,
                             dashed: o.kind === 'dashed',
                             plot: st.plot,
-                            extraOptions: { ...labelOpts, ...priceFormatOpt },
+                            extraOptions: { ...labelOpts, ...priceFormatOpt, ...levelAutoscale },
                         },
                     );
                 }
@@ -1981,16 +1989,12 @@ export function CandleChart({
             );
             // reference levels（RSI 30/70、KD 20/80…）in the sub-pane
             if (pane > 0 && firstSeries && def.levels) {
-                for (const lv of def.levels) {
-                    firstSeries.createPriceLine({
-                        price: lv,
-                        color: colors.grid,
-                        lineWidth: 1,
-                        lineStyle: LineStyle.Dotted,
-                        axisLabelVisible: false,
-                        title: '',
-                    });
-                }
+                createPaneLevelLines(
+                    firstSeries,
+                    def.levels,
+                    colors,
+                    colorWithOpacity(colors.text, 55),
+                );
             }
         }
         // restore the remembered proportions via relative stretch factors only

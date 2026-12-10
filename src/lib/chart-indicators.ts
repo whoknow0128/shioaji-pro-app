@@ -6,13 +6,16 @@
 import {
     AreaSeries,
     HistogramSeries,
-    LineStyle,
     type IChartApi,
     type ISeriesApi,
     type SeriesDataItemTypeMap,
     type UTCTimestamp,
 } from 'lightweight-charts';
-import { addIndicatorLineSeries } from './gapped-line';
+import {
+    addIndicatorLineSeries,
+    createPaneLevelLines,
+    levelAutoscaleOption,
+} from './gapped-line';
 import {
     colorWithOpacity,
     DEF_BY_TYPE,
@@ -98,11 +101,15 @@ export function renderIndicatorSeries(
             // 價格帶 / 區域框只在主圖（candle-chart）繪製；回測進出場小圖略過，
             // 不然 `<key>_lo` 下緣也沒意義。跳過避免 band/boxes 輸出被當線畫。
             if (o.kind === 'band' || o.kind === 'boxes') continue;
+            const levelAutoscale =
+                pane > 0 && !firstSeries
+                    ? levelAutoscaleOption(def.levels)
+                    : {};
             let s: ISeriesApi<'Line' | 'Histogram' | 'Area'>;
             if (st.plot === 'histogram') {
                 s = chart.addSeries(
                     HistogramSeries,
-                    { color, ...quiet, ...priceFormatOpt },
+                    { color, ...quiet, ...priceFormatOpt, ...levelAutoscale },
                     pane,
                 );
                 s.setData(
@@ -132,6 +139,7 @@ export function renderIndicatorSeries(
                         crosshairMarkerVisible: false,
                         ...quiet,
                         ...priceFormatOpt,
+                        ...levelAutoscale,
                     },
                     pane,
                 );
@@ -142,7 +150,7 @@ export function renderIndicatorSeries(
                     width: st.width,
                     dashed: o.kind === 'dashed',
                     plot: st.plot,
-                    extraOptions: { ...quiet, ...priceFormatOpt },
+                    extraOptions: { ...quiet, ...priceFormatOpt, ...levelAutoscale },
                 });
             }
             firstSeries ??= s;
@@ -154,16 +162,12 @@ export function renderIndicatorSeries(
                 pane,
             });
             if (pane > 0 && def.levels) {
-                for (const lv of def.levels) {
-                    firstSeries.createPriceLine({
-                        price: lv,
-                        color: colors.grid,
-                        lineWidth: 1,
-                        lineStyle: LineStyle.Dotted,
-                        axisLabelVisible: false,
-                        title: '',
-                    });
-                }
+                createPaneLevelLines(
+                    firstSeries,
+                    def.levels,
+                    colors,
+                    colorWithOpacity(colors.text, 55),
+                );
             }
             // 副圖 pane 給個合理的初始高度
             if (pane > 0) {

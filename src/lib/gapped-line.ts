@@ -8,6 +8,7 @@ import {
     LineSeries,
     LineStyle,
     LineType,
+    type AutoscaleInfo,
     type IChartApi,
     type IPrimitivePaneRenderer,
     type IPrimitivePaneView,
@@ -174,6 +175,47 @@ export class GappedLinePrimitive implements ISeriesPrimitive<Time> {
 
     paneViews(): readonly IPrimitivePaneView[] {
         return this._views;
+    }
+}
+
+export function levelAutoscaleOption(levels?: readonly number[]): {
+    autoscaleInfoProvider?: (baseImplementation: () => AutoscaleInfo | null) => AutoscaleInfo | null;
+} {
+    if (!levels || levels.length === 0) return {};
+    const minLv = Math.min(...levels);
+    const maxLv = Math.max(...levels);
+    return {
+        autoscaleInfoProvider: (baseImplementation) => {
+            const base = baseImplementation();
+            if (!base?.priceRange) return base;
+            return {
+                ...base,
+                priceRange: {
+                    minValue: Math.min(base.priceRange.minValue, minLv),
+                    maxValue: Math.max(base.priceRange.maxValue, maxLv),
+                },
+            };
+        },
+    };
+}
+
+export function createPaneLevelLines(
+    series: ISeriesApi<'Line' | 'Histogram' | 'Area'>,
+    levels: readonly number[],
+    colors: { text: string; labelBg: string },
+    lineColor: string,
+): void {
+    for (const lv of levels) {
+        series.createPriceLine({
+            price: lv,
+            color: lineColor,
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            axisLabelColor: colors.labelBg,
+            axisLabelTextColor: colors.text,
+            title: '',
+        });
     }
 }
 
