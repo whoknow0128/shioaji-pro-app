@@ -13,7 +13,7 @@
           "type": "chart",
           "pin": null,
           "indicatorState": {
-            "revision": "e60684b7-f587-46e7-b2a8-448b4e8a542a",
+            "revision": "b1b64024-e714-4030-baaf-2f375d977ce4",
             "instances": [
               {
                 "id": "multima-muyjgfn6-2oct",
@@ -41,17 +41,8 @@
                   "ma5": {
                     "visible": false
                   }
-                }
-              },
-              {
-                "id": "kd-muyji465-a0c5",
-                "type": "kd",
-                "params": {
-                  "period": 9,
-                  "k": 3,
-                  "d": 3
                 },
-                "colors": {}
+                "hidden": false
               },
               {
                 "id": "boll-mv6r4qya-96ye",
@@ -64,27 +55,125 @@
                 "showLabels": true
               },
               {
-                "id": "vwmacd-mwkqx7ze-shkh",
-                "type": "vwmacd",
+                "id": "vwap-mx34zk4y-4bbj",
+                "type": "vwap",
+                "params": {},
+                "colors": {},
+                "styles": {
+                  "line": {
+                    "color": "#cf7230"
+                  }
+                }
+              },
+              {
+                "id": "fvgvp-mx7x7axi-wmfj",
+                "type": "fvgvp",
                 "params": {
-                  "fast": 12,
-                  "slow": 26,
-                  "signal": 9
+                  "vpBins": 15,
+                  "maxZones": 10,
+                  "showHistory": 1,
+                  "showPoc": 1,
+                  "mitigateMode": 0
+                },
+                "colors": {},
+                "hidden": false
+              },
+              {
+                "id": "rsi-mxdmifz5-hfc3",
+                "type": "rsi",
+                "params": {
+                  "period": 14
+                },
+                "colors": {}
+              },
+              {
+                "id": "kd-mxe35a8h-e6bv",
+                "type": "kd",
+                "params": {
+                  "period": 9,
+                  "k": 3,
+                  "d": 3
+                },
+                "colors": {}
+              },
+              {
+                "id": "poc-mxe50g8t-cuyo",
+                "type": "poc",
+                "params": {
+                  "periodMode": 0,
+                  "rows": 30,
+                  "vaPct": 70,
+                  "keepN": 8,
+                  "showDev": 1,
+                  "showHist": 1,
+                  "histW": 35,
+                  "showPOC": 1,
+                  "showVA": 1,
+                  "showNodes": 1,
+                  "showNaked": 1,
+                  "nakedMax": 10,
+                  "nakedPct": 3
                 },
                 "colors": {}
               }
             ]
-          }
+          },
+          "chartInterval": "5m",
+          "chartSession": "all",
+          "chartHighLow": false
         },
         {
-          "id": "chart-2cb",
+          "id": "movers-2c",
+          "type": "movers",
+          "pin": null
+        },
+        {
+          "id": "dock-2c",
+          "type": "dock",
+          "pin": null
+        },
+        {
+          "id": "tape-49775",
+          "type": "tape",
+          "pin": null
+        },
+        {
+          "id": "scanner-85305",
+          "type": "scanner",
+          "pin": null
+        },
+        {
+          "id": "chart-93727",
           "type": "chart",
-          "pin": "SRFR2",
+          "pin": null,
           "indicatorState": {
-            "revision": "66c02b05-0987-4dbc-8836-b1dc817d400a",
+            "revision": "5a8f226d-932d-4f37-9385-f6ca70147b5b",
             "instances": [
               {
-                "id": "multima-muyjgwuq-57lp",
+                "id": "boll-mx34n7p4-livk",
+                "type": "boll",
+                "params": {
+                  "period": 30,
+                  "mult": 2
+                },
+                "colors": {},
+                "hidden": true
+              },
+              {
+                "id": "vwap-mx34ov5w-dvhh",
+                "type": "vwap",
+                "params": {},
+                "colors": {},
+                "showLabels": false,
+                "styles": {
+                  "line": {
+                    "color": "#cf7230"
+                  }
+                },
+                "hidden": true
+              },
+              {
+                "id": "multima-mx34rjcy-xcs6",
                 "type": "multima",
                 "params": {
                   "maType": 0,
@@ -98,18 +187,65 @@
                 "colors": {},
                 "styles": {
                   "ma1": {
-                    "visible": false
+                    "visible": true
                   },
                   "ma2": {
-                    "visible": false
+                    "visible": true
                   },
                   "ma4": {
-                    "visible": false
+                    "visible": true
+                  },
+                  "ma5": {
+                    "color": "#e6d594",
+                    "visible": true
                   }
-                }
+                },
+                "hidden": false
               },
               {
-                "id": "kd-muyjieij-47tr",
+                "id": "fvgvp-mx7x7lm9-p114",
+                "type": "fvgvp",
+                "params": {
+                  "vpBins": 15,
+                  "maxZones": 10,
+                  "showHistory": 1,
+                  "showPoc": 1,
+                  "mitigateMode": 0
+                },
+                "colors": {},
+                "hidden": false
+              },
+              {
+                "id": "poc-mxanur8h-jqqy",
+                "type": "poc",
+                "params": {
+                  "periodMode": 4,
+                  "rows": 30,
+                  "vaPct": 70,
+                  "keepN": 8,
+                  "showDev": 1,
+                  "showHist": 1,
+                  "histW": 35,
+                  "showPOC": 1,
+                  "showVA": 1,
+                  "showNodes": 1,
+                  "showNaked": 1,
+                  "nakedMax": 10,
+                  "nakedPct": 3
+                },
+                "colors": {},
+                "hidden": true
+              },
+              {
+                "id": "rsi-mxdmkvki-co1u",
+                "type": "rsi",
+                "params": {
+                  "period": 14
+                },
+                "colors": {}
+              },
+              {
+                "id": "kd-mxey7e0h-8cd8",
                 "type": "kd",
                 "params": {
                   "period": 9,
@@ -117,79 +253,37 @@
                   "d": 3
                 },
                 "colors": {}
-              },
-              {
-                "id": "boll-mv6r54lm-z4px",
-                "type": "boll",
-                "params": {
-                  "period": 30,
-                  "mult": 2
-                },
-                "colors": {},
-                "showLabels": true
-              },
-              {
-                "id": "vwmacd-mwkqxly3-issq",
-                "type": "vwmacd",
-                "params": {
-                  "fast": 12,
-                  "slow": 26,
-                  "signal": 9
-                },
-                "colors": {}
               }
             ]
           },
-          "chartInterval": "60m"
-        },
-        {
-          "id": "movers-2c",
-          "type": "movers",
-          "pin": null
-        },
-        {
-          "id": "dock-2c",
-          "type": "dock",
-          "pin": null
-        },
-        {
-          "id": "scanner-55236",
-          "type": "scanner",
-          "pin": null
+          "chartInterval": "15m",
+          "chartSession": "all",
+          "chartHighLow": false
         }
       ],
       "layout": [
         {
           "i": "watch-2c",
-          "x": 0,
+          "x": 246,
           "y": 0,
-          "w": 48,
+          "w": 42,
           "h": 14,
           "minW": 36,
           "minH": 6
         },
         {
           "i": "chart-2ca",
-          "x": 48,
+          "x": 0,
           "y": 0,
           "w": 120,
-          "h": 20,
-          "minW": 72,
-          "minH": 7
-        },
-        {
-          "i": "chart-2cb",
-          "x": 168,
-          "y": 0,
-          "w": 114,
-          "h": 20,
+          "h": 23,
           "minW": 72,
           "minH": 7
         },
         {
           "i": "movers-2c",
           "x": 0,
-          "y": 14,
+          "y": 23,
           "w": 48,
           "h": 10,
           "minW": 36,
@@ -198,20 +292,38 @@
         {
           "i": "dock-2c",
           "x": 48,
-          "y": 20,
+          "y": 23,
           "w": 168,
           "h": 10,
           "minW": 72,
           "minH": 5
         },
         {
-          "i": "scanner-55236",
+          "i": "tape-49775",
+          "x": 246,
+          "y": 14,
+          "w": 42,
+          "h": 8,
+          "minW": 36,
+          "minH": 4
+        },
+        {
+          "i": "scanner-85305",
           "x": 216,
-          "y": 20,
+          "y": 23,
           "w": 72,
           "h": 12,
           "minW": 48,
           "minH": 8
+        },
+        {
+          "i": "chart-93727",
+          "x": 120,
+          "y": 0,
+          "w": 126,
+          "h": 23,
+          "minW": 72,
+          "minH": 7
         }
       ]
     }

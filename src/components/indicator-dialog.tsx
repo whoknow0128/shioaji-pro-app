@@ -28,13 +28,18 @@ import {
     DEF_BY_TYPE,
     factoryInstance,
     INDICATOR_DEFS,
+    LEVEL_LINE_STYLES,
     loadFavorites,
     outputLineStyle,
     outputStyle,
+    resolvePaneLevels,
     saveFavorites,
     saveTypeDefault,
     type IndicatorDef,
     type IndicatorInstance,
+    type LevelDef,
+    type LevelLineStyle,
+    type LevelStyle,
     type OutputStyle,
     type PlotKind,
 } from '../lib/indicator-defs';
@@ -363,11 +368,18 @@ function ColorPanel({
     showWidth,
     onChange,
 }: {
-    style: ReturnType<typeof outputStyle>;
+    style: { color: string; opacity: number; width: 1 | 2 | 3 | 4 };
     showWidth: boolean;
-    onChange: (patch: OutputStyle) => void;
+    onChange: (patch: {
+        color?: string;
+        opacity?: number;
+        width?: 1 | 2 | 3 | 4;
+    }) => void;
 }) {
     const [hex, setHex] = useState(s.color);
+    useEffect(() => {
+        setHex(s.color);
+    }, [s.color]);
     return (
         <div className={styles.colorPanel}>
             <div className={styles.colorGrid}>
@@ -450,6 +462,144 @@ function ColorPanel({
     );
 }
 
+const DEFAULT_LEVEL_PREVIEW_COLOR = '#7e8798';
+
+function LevelStyleRow({
+    def: ld,
+    value,
+    lineStyle,
+    visible,
+    color,
+    opacity,
+    width,
+    colorOpen,
+    onToggleColor,
+    onChange,
+}: {
+    def: LevelDef;
+    value: number;
+    lineStyle: LevelLineStyle;
+    visible: boolean;
+    color?: string;
+    opacity: number;
+    width: 1 | 2 | 3 | 4;
+    colorOpen: boolean;
+    onToggleColor: () => void;
+    onChange: (patch: LevelStyle) => void;
+}) {
+    const [draft, setDraft] = useState(String(value));
+
+    useEffect(() => {
+        setDraft((prev) => (Number(prev) === value ? prev : String(value)));
+    }, [value]);
+
+    const clamp = (v: number) =>
+        Math.min(ld.max ?? Infinity, Math.max(ld.min ?? -Infinity, v));
+    const previewColor = color ?? DEFAULT_LEVEL_PREVIEW_COLOR;
+    const previewLineCss =
+        lineStyle === 'solid'
+            ? { background: previewColor, height: `${width}px` }
+            : {
+                  borderTop: `${width}px ${
+                      lineStyle === 'dotted' || lineStyle === 'sparseDotted'
+                          ? 'dotted'
+                          : 'dashed'
+                  } ${previewColor}`,
+              };
+
+    return (
+        <div className={styles.styleSection}>
+            <div className={styles.styleRow}>
+                <label className={styles.styleHead}>
+                    <input
+                        type='checkbox'
+                        className={styles.checkbox}
+                        checked={visible}
+                        onChange={(e) =>
+                            onChange({ visible: e.target.checked })
+                        }
+                    />
+                    {ld.label}
+                </label>
+                <div className={styles.styleRowBtns}>
+                    <input
+                        type='number'
+                        className={styles.levelInput}
+                        aria-label={`${ld.label}數值`}
+                        min={ld.min}
+                        max={ld.max}
+                        step={ld.step ?? 1}
+                        value={draft}
+                        onChange={(e) => {
+                            const raw = e.target.value;
+                            setDraft(raw);
+                            if (raw.trim() === '') return;
+                            const v = Number(raw);
+                            if (!Number.isFinite(v)) return;
+                            onChange({ value: clamp(v) });
+                        }}
+                        onBlur={() => {
+                            const v = Number(draft);
+                            if (draft.trim() === '' || !Number.isFinite(v)) {
+                                setDraft(String(value));
+                                return;
+                            }
+                            const clamped = clamp(v);
+                            setDraft(String(clamped));
+                            if (clamped !== value) {
+                                onChange({ value: clamped });
+                            }
+                        }}
+                    />
+                    <button
+                        className={
+                            styles.previewBtn[colorOpen ? 'active' : 'normal']
+                        }
+                        title='顏色 / 透明度 / 粗細'
+                        aria-label={`${ld.label}顏色`}
+                        onClick={onToggleColor}
+                    >
+                        <span
+                            className={styles.previewSwatch}
+                            style={{
+                                background: previewColor,
+                                opacity: opacity / 100,
+                            }}
+                        />
+                        <span
+                            className={styles.previewLine}
+                            style={previewLineCss}
+                        />
+                    </button>
+                    <select
+                        className={styles.fieldSelect}
+                        aria-label={`${ld.label}線種`}
+                        value={lineStyle}
+                        onChange={(e) =>
+                            onChange({
+                                lineStyle: e.target.value as LevelLineStyle,
+                            })
+                        }
+                    >
+                        {LEVEL_LINE_STYLES.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+            {colorOpen && (
+                <ColorPanel
+                    style={{ color: previewColor, opacity, width }}
+                    showWidth
+                    onChange={onChange}
+                />
+            )}
+        </div>
+    );
+}
+
 export function IndicatorSettingsModal({
     inst,
     timeframes,
@@ -474,6 +624,7 @@ export function IndicatorSettingsModal({
     const [plotFor, setPlotFor] = useState<string | null>(null);
     const [defaultsOpen, setDefaultsOpen] = useState(false);
     const [savedTip, setSavedTip] = useState(false);
+    const [resetVer, setResetVer] = useState(0);
 
     useEscClose(onCancel);
 
@@ -484,6 +635,15 @@ export function IndicatorSettingsModal({
             styles: {
                 ...inst.styles,
                 [key]: { ...inst.styles?.[key], ...patch },
+            },
+        });
+    };
+
+    const patchLevel = (key: string, patch: LevelStyle) => {
+        onPatch({
+            levelStyles: {
+                ...inst.levelStyles,
+                [key]: { ...inst.levelStyles?.[key], ...patch },
             },
         });
     };
@@ -778,6 +938,50 @@ export function IndicatorSettingsModal({
                                     </div>
                                 );
                             })}
+                            {def.levelDefs && def.levelDefs.length > 0 && (
+                                <>
+                                    <div className={styles.sectionTitle}>
+                                        水平參考線
+                                    </div>
+                                    {resolvePaneLevels(inst, def).map(
+                                        (lv, idx) => {
+                                            const ld = def.levelDefs![idx]!;
+                                            const levelColorKey = `level:${ld.key}`;
+                                            return (
+                                                <LevelStyleRow
+                                                    key={`${ld.key}-${resetVer}`}
+                                                    def={ld}
+                                                    value={lv.value}
+                                                    lineStyle={lv.lineStyle}
+                                                    visible={lv.visible}
+                                                    color={lv.color}
+                                                    opacity={lv.opacity}
+                                                    width={lv.width}
+                                                    colorOpen={
+                                                        colorFor ===
+                                                        levelColorKey
+                                                    }
+                                                    onToggleColor={() => {
+                                                        setPlotFor(null);
+                                                        setColorFor(
+                                                            colorFor ===
+                                                                levelColorKey
+                                                                ? null
+                                                                : levelColorKey,
+                                                        );
+                                                    }}
+                                                    onChange={(patch) =>
+                                                        patchLevel(
+                                                            ld.key,
+                                                            patch,
+                                                        )
+                                                    }
+                                                />
+                                            );
+                                        },
+                                    )}
+                                </>
+                            )}
                             <div className={styles.sectionTitle}>
                                 輸出數值
                             </div>
@@ -873,10 +1077,12 @@ export function IndicatorSettingsModal({
                                             params: f.params,
                                             colors: f.colors,
                                             styles: undefined,
+                                            levelStyles: undefined,
                                             precision: undefined,
                                             showLabels: undefined,
                                             showValues: undefined,
                                         });
+                                        setResetVer((v) => v + 1);
                                         setDefaultsOpen(false);
                                     }}
                                 >
