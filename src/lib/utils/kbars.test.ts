@@ -8,6 +8,7 @@ import {
     aggregate,
     dateStrOffset,
     nowWallClockUtc,
+    twFuturesTradingDayStart,
     wallClockToUtc,
 } from './kbars';
 
@@ -127,6 +128,45 @@ describe('aggregate close-label-right', () => {
     it('1-minute passthrough unchanged', () => {
         const src = minBars('2026-08-12T09:00:00', '2026-08-12T09:03:00');
         expect(aggregate(src, 1)).toBe(src);
+    });
+
+    it('TW futures daily, weekly, and monthly bars roll at 15:00 (17:00 for long-day) and skip weekends', () => {
+        // 週五 10/30 日盤歸 10/30；週五 15:00 夜盤與週六 03:00 夜盤跨週末＆跨月併入下週一 11/02
+        expect(twFuturesTradingDayStart(t('2026-10-30T13:45:00'))).toBe(t('2026-10-30T00:00:00'));
+        expect(twFuturesTradingDayStart(t('2026-10-30T15:00:00'))).toBe(t('2026-11-02T00:00:00'));
+        expect(twFuturesTradingDayStart(t('2026-10-31T03:00:00'))).toBe(t('2026-11-02T00:00:00'));
+
+        const src = [
+            ...minBars('2026-10-30T08:45:00', '2026-10-30T08:47:00'),
+            ...minBars('2026-10-30T15:00:00', '2026-10-30T15:02:00'),
+            ...minBars('2026-10-31T04:58:00', '2026-10-31T05:00:00'),
+            ...minBars('2026-11-02T08:45:00', '2026-11-02T08:47:00'),
+        ];
+        const daily = aggregate(src, 1440, { twFuturesResetHour: 15 });
+        expect(daily.map((b) => [b.time, b.volume])).toEqual([
+            [t('2026-10-30T00:00:00'), 20],
+            [t('2026-11-02T00:00:00'), 60],
+        ]);
+        const weekly = aggregate(src, 10080, { twFuturesResetHour: 15 });
+        expect(weekly.map((b) => [b.time, b.volume])).toEqual([
+            [t('2026-10-26T00:00:00'), 20],
+            [t('2026-11-02T00:00:00'), 60],
+        ]);
+        const monthly = aggregate(src, 43200, { twFuturesResetHour: 15 });
+        expect(monthly.map((b) => [b.time, b.volume])).toEqual([
+            [t('2026-10-01T00:00:00'), 20],
+            [t('2026-11-01T00:00:00'), 60],
+        ]);
+
+        // 長日盤期貨（17:00 換日）：16:15 歸當天、17:26 歸下一交易日
+        const longDay = [
+            ...minBars('2026-11-02T16:13:00', '2026-11-02T16:15:00'),
+            ...minBars('2026-11-02T17:25:00', '2026-11-02T17:27:00'),
+        ];
+        expect(aggregate(longDay, 1440, { twFuturesResetHour: 17 }).map((b) => b.time)).toEqual([
+            t('2026-11-02T00:00:00'),
+            t('2026-11-03T00:00:00'),
+        ]);
     });
 });
 

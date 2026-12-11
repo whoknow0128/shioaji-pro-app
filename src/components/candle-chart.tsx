@@ -90,11 +90,13 @@ import { IndicatorInstanceContext } from '../lib/indicator-instance-context';
 import {
     daySessionLabel,
     filterDaySession,
+    futuresDayResetHour,
     hasNightSession,
     isDaySessionLabel,
     sessionKindOf,
     normalizeChartSessionMode,
     parseChartSessionMode,
+    tradingDayBucketOpts,
     type ChartSessionMode,
     supportsSessionSplit,
     type SessionContractLike,
@@ -200,7 +202,7 @@ import { contractMarket, isWarrantContract } from '../lib/contract-market';
 import { WARRANT_FLASH_TEXT, warrantMarketOrderBlock } from '../lib/warrant-rules';
 import { orderStatusWithNumber } from '../lib/order-status-label';
 import { contractLinkKey } from '../lib/contract-key';
-import { getUsExtendedBars, getUsTickMeta, isUsRegularLabel, subscribeUsSessionTicks, US_TRADING_DAY_SHIFT_SEC } from '../lib/us/us-quotes';
+import { getUsExtendedBars, getUsTickMeta, isUsRegularLabel, subscribeUsSessionTicks } from '../lib/us/us-quotes';
 import {
     US_CHART_SESSIONS,
     usChartSessionLabel,
@@ -518,8 +520,9 @@ export function CandleChart({
               next: dayOnly ? 'all' : 'day',
           };
     const kind = usContract ? usSessionKind(usPick) : sessionKindOf(contract);
-    // 日 K 分桶：美股交易日在美東 21:00 換日（夜盤 21:00–24:00 歸下一個交易日）
-    const dayShift = usContract ? US_TRADING_DAY_SHIFT_SEC : 0;
+    // 日／週／月 K 分桶：美股 21:00 換日，台股期選 15:00（長日盤 17:00）換日並跨週末併週一
+    const dayBucketOpts = tradingDayBucketOpts(contract);
+    const futuresResetHour = futuresDayResetHour(contract);
     const usSessions = usContract ? usKbarSessions(usPick) : undefined;
     const quoteKey = contractLinkKey(contract);
     const quote = useQuote(quoteKey);
@@ -1270,7 +1273,7 @@ export function CandleChart({
                 pend.trades,
                 coveredLabel,
                 (t) => candleMinuteLabel(kind, t),
-                (label, t) => (dayOnly && !isDaySessionLabel(kind, label) ? null : candleBarTime(kind, t, tf.minutes)),
+                (label, t) => (dayOnly && !isDaySessionLabel(kind, label) ? null : candleBarTime(kind, t, tf.minutes, futuresResetHour)),
             );
         };
         // 沒有歷史（空結果／失敗）：載入期間的成交全部補上，有就清掉空狀態
@@ -1346,7 +1349,7 @@ export function CandleChart({
                         cur.length > 0 && older[older.length - 1]!.time >= cur[0]!.time
                             ? mergeCandlesByTime(older, cur)
                             : [...older, ...cur];
-                    const bars = aggregate(rawRef.current, tf.minutes, dayShift);
+                    const bars = aggregate(rawRef.current, tf.minutes, dayBucketOpts);
                     // re-attach the live tail built from ticks since load —
                     // raw history doesn't contain those bars
                     const existing = barsRef.current;
@@ -1384,7 +1387,7 @@ export function CandleChart({
                 setUsExtLiveOnly(liveOnly);
                 const regular = liveOnly && usPick !== 'all' ? [] : history;
                 const raw = liveOnly ? mergeCandlesByTime(regular, getUsExtendedBars(quoteKey, usLiveFallbackSessions(usPick))) : regular;
-                const bars = aggregate(raw, tf.minutes, dayShift);
+                const bars = aggregate(raw, tf.minutes, dayBucketOpts);
                 if (bars.length === 0) {
                     clearSeries();
                     setEmpty(true);
@@ -1458,7 +1461,7 @@ export function CandleChart({
         const bucketSec = tf.minutes * 60;
         // 分桶見 chart-trade：台股照 main（[m, m+60) → m+60），美股 close-label-
         // right＋收盤競價歸 16:00
-        const bucket = candleBarTime(kind, tickTime, tf.minutes);
+        const bucket = candleBarTime(kind, tickTime, tf.minutes, futuresResetHour);
         const tail = lastBarRef.current;
         // live 桶與歷史尾端出現 3 個桶以上的斷層（換時段/上游資料晚發布）
         // → 排程一次歷史補抓把洞補起來；live 桶照常先畫，補抓完成後

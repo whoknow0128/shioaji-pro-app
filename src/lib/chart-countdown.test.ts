@@ -89,6 +89,30 @@ describe('barCloseCountdown', () => {
         expect(res).toEqual({ remainingSec: 3.5 * 3600, text: '03:30:00' });
     });
 
+    it('matches 1D futures bar rolled to next trading day during night session (including Friday night -> Monday)', () => {
+        // 週二 20:00 夜盤：日 K 標籤為週三 00:00，倒數至 05:00 夜盤收盤（9 小時）
+        const tueNight = wallClockToUtc('2026-11-24T20:00:00');
+        expect(
+            barCloseCountdown({
+                lastBar: { time: wallClockToUtc('2026-11-25T00:00:00'), open: 100, close: 103 },
+                tfMinutes: 1440,
+                kind: 'FUT',
+                now: tueNight,
+            }),
+        ).toEqual({ remainingSec: 9 * 3600, text: '09:00:00' });
+
+        // 週五 20:00 夜盤：日 K 標籤為下週一 00:00
+        const friNight = wallClockToUtc('2026-11-27T20:00:00');
+        expect(
+            barCloseCountdown({
+                lastBar: { time: wallClockToUtc('2026-11-30T00:00:00'), open: 100, close: 103 },
+                tfMinutes: 1440,
+                kind: 'FUT',
+                now: friNight,
+            }),
+        ).toEqual({ remainingSec: 9 * 3600, text: '09:00:00' });
+    });
+
     it('hides countdown for weekly (1W) and monthly (1M) bars', () => {
         const now = wallClockToUtc('2026-11-27T10:00:00');
         expect(

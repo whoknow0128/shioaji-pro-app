@@ -18,12 +18,13 @@
 //     不知道個別合約的收盤時間
 //   · 台股走勢：沿用 main 的 tickBucket（在走勢元件內，依當段時段框架）
 // - N 分 K／日 K：美股由分鐘標籤聚合（與 utils/kbars.aggregate 同一套）；
-//   台股照 main（N 分 floor+N、日 K 依成交時間的日期）
+//   台股 N 分 K floor+N，期貨／選擇權日 K 以上依夜盤換日（15:00 / 長日盤 17:00，
+//   跨週末併週一），現貨／指數依日曆日
 
-import { isUsSessionKind, sessionWindowFor, type SessionKind } from './intraday-session';
+import { hasNightSession, isUsSessionKind, sessionWindowFor, type SessionKind } from './intraday-session';
 import { usSessionAcceptsTrade, type UsChartSession } from './us/us-chart-session';
 import { isUsRegularTrade, isUsTiclTrade, nyWallClockSec, US_TRADING_DAY_SHIFT_SEC, usMinuteLabel, usSessionFrame, type UsTickMeta } from './us/us-quotes';
-import { macroBucketTime, wallClockToUtcPrecise } from './utils/kbars';
+import { macroBucketTime, wallClockToUtcPrecise, type MacroBucketOptions } from './utils/kbars';
 
 export interface ChartTrade {
     /** 牆鐘編碼秒數（含小數秒） */
@@ -91,19 +92,34 @@ export function candleMinuteLabel(kind: SessionKind, t: number): number {
     return twCandleMinuteLabel(t);
 }
 
-/** 1 分 K 標籤 → N 分 K／日週月 K 的標籤（與 aggregate 相同；dayShiftSec 見 aggregate） */
-export function barTimeOfLabel(label: number, minutes: number, dayShiftSec = 0): number {
+/** 1 分 K 標籤 → N 分 K／日週月 K 的標籤（與 aggregate 相同；macroOpts 見 aggregate） */
+export function barTimeOfLabel(
+    label: number,
+    minutes: number,
+    macroOpts: number | MacroBucketOptions = 0,
+): number {
     if (minutes <= 1) return label;
-    if (minutes >= 1440) return macroBucketTime(label, minutes, dayShiftSec);
+    if (minutes >= 1440) return macroBucketTime(label, minutes, macroOpts);
     const bucketSec = minutes * 60;
     return Math.ceil(label / bucketSec) * bucketSec;
 }
 
-/** K 線：成交所屬的 K 棒標籤 */
-export function candleBarTime(kind: SessionKind, t: number, minutes: number): number {
+/** K 線：成交所屬的 K 棒標籤；twFuturesResetHour 僅台股期選日 K 以上使用（預設 15） */
+export function candleBarTime(
+    kind: SessionKind,
+    t: number,
+    minutes: number,
+    twFuturesResetHour = 15,
+): number {
     if (isUsSessionKind(kind)) return barTimeOfLabel(usKindMinuteLabel(kind, t), minutes, US_TRADING_DAY_SHIFT_SEC);
-    // 台股照 main：日／週／月 K 依成交時間所屬日曆桶，N 分 K floor+N
-    if (minutes >= 1440) return macroBucketTime(t, minutes);
+    // 台股：期貨／選擇權日週月 K 依夜盤換日（15:00 / 長日盤 17:00，跨週末併週一），其餘依日曆日；N 分 K floor+N
+    if (minutes >= 1440) {
+        return macroBucketTime(
+            t,
+            minutes,
+            hasNightSession(kind) ? { twFuturesResetHour } : 0,
+        );
+    }
     const bucketSec = minutes * 60;
     return Math.floor(t / bucketSec) * bucketSec + bucketSec;
 }

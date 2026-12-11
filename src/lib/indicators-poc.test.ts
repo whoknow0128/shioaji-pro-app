@@ -156,6 +156,30 @@ describe('computeSessionVolumeProfiles', () => {
         expect(monthly.profiles).toHaveLength(2);
     });
 
+    it('uses 1m rawBars on 1D futures timeframe when night session rolls to next trading day', () => {
+        const rawBars: Candle[] = [
+            // 週五 2026-12-04 15:01 夜盤（併入週一 12-07）重倉在 100
+            bar('2026-12-04T15:01:00', 99.5, 100.5, 100, 900),
+            // 週一 2026-12-07 09:00 日盤少量在 110
+            bar('2026-12-07T09:00:00', 109.5, 110.5, 110, 10),
+        ];
+        const daily = aggregate(rawBars, 1440, { twFuturesResetHour: 15 });
+        expect(daily.map((b) => b.time)).toEqual([wallClockToUtc('2026-12-07T00:00:00')]);
+        const data = computeSessionVolumeProfiles(daily, {
+            periodMode: POC_PERIOD_TRADING_DAY,
+            rows: 11,
+            keepN: 5,
+            showDev: true,
+            showNaked: false,
+            hasNightSession: true,
+            supportsSessionSplit: true,
+            tfMinutes: 1440,
+            rawBars,
+        });
+        expect(data.profiles).toHaveLength(1);
+        expect(data.profiles[0]!.pocPrice).toBeLessThan(102);
+    });
+
     it('uses 1m rawBars on >= 5m timeframes for finer row distribution', () => {
         const rawBars: Candle[] = [
             bar('2026-12-02T09:01:00', 100, 110, 105, 10),

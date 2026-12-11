@@ -307,6 +307,34 @@ describe('CandleChart 全盤/日盤 ', () => {
         expect(shown()).toHaveLength(before);
     });
 
+    it('futures 1D: 15:00 night session starts the next trading day (Friday night rolls to Monday)', async () => {
+        // 2026-09-25 為週五：日盤在 09-25，15:00 夜盤與 live tick 必須開在下週一 09-28
+        setNow('2026-09-25T20:00:30');
+        fetchMock.mockResolvedValue(DATA);
+        const r = mount({ contract: fut, interval: '1D', sessionMode: 'all', onSessionModeChange: () => {} });
+        await flush();
+        const bars = candles().last as any[];
+        expect(bars.map((b) => iso(b.time).slice(0, 10))).toEqual([
+            '2026-09-23',
+            '2026-09-24',
+            '2026-09-25',
+            '2026-09-28',
+        ]);
+        // 週五 09-25 日盤收 100，週五 15:00 夜盤已獨立成 09-28 新棒（價格 200）
+        expect(bars[2]).toMatchObject({ open: 200, close: 100 });
+        expect(bars[3]).toMatchObject({ open: 200, close: 200 });
+
+        // 即時夜盤成交更新 2026-09-28 那一根，而不是 2026-09-25
+        pushTick('2026-09-25', '20:01:02', 250);
+        await flush();
+        expect(candles().update).toHaveBeenCalledWith(
+            expect.objectContaining({
+                time: Date.UTC(2026, 8, 28) / 1000,
+                close: 250,
+            }),
+        );
+    });
+
     it('an older request resolving after a newer switch never draws', async () => {
         setNow('2026-09-25T20:00:30');
         const a = deferred();

@@ -5,7 +5,7 @@
 
 import { vwapBucketKey } from './indicators';
 import type { Candle } from './types/market';
-import { macroBucketTime } from './utils/kbars';
+import { macroBucketTime, type MacroBucketOptions } from './utils/kbars';
 
 export const POC_PERIOD_TRADING_DAY = 0;
 export const POC_PERIOD_SESSION_SPLIT = 1;
@@ -87,8 +87,12 @@ export interface SessionVolumeProfileData {
     };
 }
 
-function barBucketOfRaw(rawTime: number, tfMinutes: number): number {
-    if (tfMinutes >= 1440) return macroBucketTime(rawTime, tfMinutes);
+function barBucketOfRaw(
+    rawTime: number,
+    tfMinutes: number,
+    macroOpts: number | MacroBucketOptions = 0,
+): number {
+    if (tfMinutes >= 1440) return macroBucketTime(rawTime, tfMinutes, macroOpts);
     const sec = tfMinutes * 60;
     return Math.ceil(rawTime / sec) * sec;
 }
@@ -172,6 +176,7 @@ function buildBarVolumeSources(
     bars: readonly Candle[],
     rawBars: readonly Candle[] | undefined,
     tfMinutes: number,
+    macroOpts: number | MacroBucketOptions = 0,
 ): BarVolumeSource[] {
     const useRaw = tfMinutes >= 5 && !!rawBars && rawBars.length > 0;
     const sources: BarVolumeSource[] = new Array(bars.length);
@@ -196,11 +201,11 @@ function buildBarVolumeSources(
         }
 
         const bt = b.time;
-        while (r < m && barBucketOfRaw(rawBars[r]!.time, tfMinutes) < bt) {
+        while (r < m && barBucketOfRaw(rawBars[r]!.time, tfMinutes, macroOpts) < bt) {
             r++;
         }
         const start = r;
-        while (r < m && barBucketOfRaw(rawBars[r]!.time, tfMinutes) === bt) {
+        while (r < m && barBucketOfRaw(rawBars[r]!.time, tfMinutes, macroOpts) === bt) {
             r++;
         }
         const end = r;
@@ -465,7 +470,10 @@ export function computeSessionVolumeProfiles(
     const tfMinutes = opts.tfMinutes ?? 1;
 
     // 5m 以上且有 1m rawBars 時，預建各 K 棒的量能來源（含 1m 子區間與 micro-profile 快取）
-    const sources = buildBarVolumeSources(bars, opts.rawBars, tfMinutes);
+    const macroOpts: number | MacroBucketOptions = opts.hasNightSession
+        ? { twFuturesResetHour: opts.supportsSessionSplit !== false ? 15 : 17 }
+        : 0;
+    const sources = buildBarVolumeSources(bars, opts.rawBars, tfMinutes, macroOpts);
 
     // 可視範圍 (VPVR) 模式：提供可依畫面邏輯區間即時計算並快取的引擎
     if (periodMode === POC_PERIOD_VISIBLE) {

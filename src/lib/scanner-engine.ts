@@ -7,10 +7,10 @@ import { isChildWindow } from './window-role';
 import { getScanTargets, recordScannerTrigger, updateScanTarget, formatTargetConditions, timeframeLabel } from './scanner-store';
 import type { ScanCondition, ScanTarget } from './scanner-store';
 import { fetchKbars } from './shioaji';
-import { kbarsToCandles, wallClockToUtc, wallClockToUtcPrecise, nowWallClockUtc, dateStrOffset, aggregate } from './utils/kbars';
+import { kbarsToCandles, wallClockToUtc, wallClockToUtcPrecise, nowWallClockUtc, dateStrOffset, aggregate, type MacroBucketOptions } from './utils/kbars';
 import { twCandleMinuteLabel } from './chart-trade';
 import { rsi, sma, stoch } from './indicators';
-import { isDaySessionTick, filterDaySession } from './intraday-session';
+import { isDaySessionTick, filterDaySession, tradingDayBucketOpts } from './intraday-session';
 import {
     OPENING_VOL_TIMEFRAMES,
     computeTodayOpeningBaseline,
@@ -213,12 +213,13 @@ export function scheduleScannerSync() {
 export function evaluateRsiCondition(
     cond: ScanCondition,
     candles: Candle[],
+    macroOpts: number | MacroBucketOptions = 0,
 ): { met: boolean; note?: string } {
     const th = cond.threshold;
     if (typeof th !== 'number' || !Number.isFinite(th)) return { met: false };
     const timeframe = Number(cond.params?.timeframe || 1);
     const period = Math.max(2, Math.floor(Number(cond.params?.rsi_period) || 14));
-    const aggCandles = aggregate(candles, timeframe);
+    const aggCandles = aggregate(candles, timeframe, macroOpts);
     const rsiVals = rsi(aggCandles, period);
     const tfText = timeframeLabel(timeframe);
 
@@ -337,6 +338,8 @@ function evaluateTargetsForCode(
     for (const t of lastTargets) {
         if (t.code === code && t.active && t.status === 'monitoring' && t.conditions && t.conditions.length > 0) {
             const secType = targetSecTypes.get(t.code);
+            const contract = targetContracts.get(t.code);
+            const macroOpts = contract ? tradingDayBucketOpts(contract) : 0;
             if (secType && nowWallSec > 0 && t.session && t.session !== 'all') {
                 const isDay = isDaySessionTick(secType, nowWallSec);
                 if (t.session === 'day' && !isDay) continue;
@@ -360,7 +363,7 @@ function evaluateTargetsForCode(
                 } else if (['ma_cross_up', 'ma_cross_down', 'ma_above', 'ma_below'].includes(cond.type) && currentCandles) {
                     const timeframe = Number(cond.params?.timeframe || 1);
                     const period = Number(cond.params?.ma_period || 5);
-                    const aggCandles = aggregate(currentCandles, timeframe);
+                    const aggCandles = aggregate(currentCandles, timeframe, macroOpts);
                     const ma = sma(aggCandles, period);
                     if (ma.length >= 2 && prevPrice !== undefined) {
                         const prevMa = ma[ma.length - 2]?.value;
@@ -375,7 +378,7 @@ function evaluateTargetsForCode(
                 } else if (['kd_cross_up', 'kd_cross_down', 'kd_k_cross_up', 'kd_k_cross_down', 'kd_d_cross_up', 'kd_d_cross_down', 'kd_k_above', 'kd_k_below', 'kd_d_above', 'kd_d_below'].includes(cond.type) && currentCandles) {
                     const timeframe = Number(cond.params?.timeframe || 1);
                     const period = Number(cond.params?.kd_period || 9);
-                    const aggCandles = aggregate(currentCandles, timeframe);
+                    const aggCandles = aggregate(currentCandles, timeframe, macroOpts);
                     const { k, d } = stoch(aggCandles, period, 3, 3);
                     if (k.length >= 2 && d.length >= 2) {
                         const prevK = k[k.length - 2]?.value;
@@ -397,7 +400,7 @@ function evaluateTargetsForCode(
                         }
                     }
                 } else if (['rsi_cross_up', 'rsi_cross_down', 'rsi_above', 'rsi_below'].includes(cond.type) && currentCandles) {
-                    const res = evaluateRsiCondition(cond, currentCandles);
+                    const res = evaluateRsiCondition(cond, currentCandles, macroOpts);
                     met = res.met;
                     if (res.note) extraNotes.push(res.note);
                 } else if (cond.type === 'opening_vol_spike' && fullOpening) {

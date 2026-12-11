@@ -559,7 +559,8 @@ describe('CandleChart 實際成交標記', () => {
         const futAccount = { ...A, account_type: 'F' };
         captured.futuresAccount = futAccount;
         const day = tradeAt(futAccount, 20003, 'day'); day.contract = fut;
-        const night = tradeAt(futAccount, 20009, 'night', 'Buy', '2026-10-08T21:30:00'); night.contract = fut;
+        // 2026-10-08 日盤同一交易日的夜盤是前一天（10/07）15:00 開盤那段
+        const night = tradeAt(futAccount, 20009, 'night', 'Buy', '2026-10-07T21:30:00'); night.contract = fut;
         const onSessionModeChange = vi.fn(); // 受控模式：sessionMode 由外部決定
         const r = mount({ contract: fut, trades: [day, night], sessionMode: 'day', onSessionModeChange }); await flush();
         await act(async () => r.root.findAll((n) => n.type === 'button' && n.children.join('') === '1D')[0]!.props.onClick());

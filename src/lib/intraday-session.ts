@@ -6,8 +6,8 @@
 
 import type { Region, SecurityType } from './types/contract';
 import { usChartSessionOf } from './us/us-chart-session';
-import { isUsRegularTrade, nyWallClockSec, usSessionFrame } from './us/us-quotes';
-import { nowWallClockUtc } from './utils/kbars';
+import { isUsRegularTrade, nyWallClockSec, US_TRADING_DAY_SHIFT_SEC, usSessionFrame } from './us/us-quotes';
+import { nowWallClockUtc, type MacroBucketOptions } from './utils/kbars';
 
 // 時段框架的種類：台股依商品類別；美股（region US）預設 'US' — 紐約牆鐘
 // 一般盤 09:30–16:00（時間編碼同台股，只是牆鐘換成美東）。圖表選了其他
@@ -131,6 +131,25 @@ export function supportsSessionSplit(c: SessionContractLike): boolean {
     if (kind === 'E' || kind === 'C') return false;
     const root = (c.root || c.category || '').toUpperCase();
     return !LONG_DAY_ROOTS.has(root);
+}
+
+/** 期貨／選擇權夜盤換日小時：標準期選 15:00、長日盤（匯率/黃金/原油）17:00 */
+export function futuresDayResetHour(c: SessionContractLike): 15 | 17 {
+    return supportsSessionSplit(c) ? 15 : 17;
+}
+
+/**
+ * 日／週／月 K 分桶的換日設定（供 aggregate / macroBucketTime / chart-fills 共用）：
+ * - 美股：US_TRADING_DAY_SHIFT_SEC（美東 21:00 換日）
+ * - 台股期貨／選擇權：twFuturesResetHour（15:00 或長日盤 17:00，週五夜盤順延週一）
+ * - 其餘（台股現貨／指數等）：0（日曆日）
+ */
+export function tradingDayBucketOpts(
+    c: SessionContractLike & { region?: Region | string },
+): number | MacroBucketOptions {
+    if (c.region === 'US') return US_TRADING_DAY_SHIFT_SEC;
+    if (!hasNightSession(c.security_type)) return 0;
+    return { twFuturesResetHour: futuresDayResetHour(c) };
 }
 
 // 1 分 K label（minute-end）是否屬於日盤：期/選 08:45–13:45、其他

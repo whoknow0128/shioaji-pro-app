@@ -43,29 +43,64 @@ export function kbarsToCandles(k: KBars): Candle[] {
     return out;
 }
 
+export interface MacroBucketOptions {
+    /** 固定換日位移秒數（美股 21:00 換日 = 3*3600）；與 twFuturesResetHour 擇一 */
+    dayShiftSec?: number;
+    /** 台股期貨／選擇權夜盤換日小時（15 或 17）；含週末順延到週一 */
+    twFuturesResetHour?: number;
+}
+
+const DAY_SEC = 86400;
+
+/**
+ * 台股期貨／選擇權成交或 1 分 K 所屬的交易日（牆鐘編碼秒數 00:00）：
+ * 夜盤從 resetHour（標準期選 15:00、長日盤匯率/黃金/原油 17:00）起算為次一交易日，
+ * 週五夜盤（週五 15:00 至週六 05:00）跨週末併入週一交易日。
+ */
+export function twFuturesTradingDayStart(timeSec: number, resetHour = 15): number {
+    const d0 = Math.floor(timeSec / DAY_SEC) * DAY_SEC;
+    const tod = timeSec - d0;
+    let day = tod >= resetHour * 3600 ? d0 + DAY_SEC : d0;
+    const dow = new Date(day * 1000).getUTCDay();
+    if (dow === 6) day += 2 * DAY_SEC;
+    else if (dow === 0) day += DAY_SEC;
+    return day;
+}
+
 /** 日／週／月等跨日週期（minutes >= 1440）的 K 棒時間桶（牆鐘編碼秒數） */
-export function macroBucketTime(timeSec: number, minutes: number, dayShiftSec = 0): number {
-    const shifted = timeSec + dayShiftSec;
+export function macroBucketTime(
+    timeSec: number,
+    minutes: number,
+    dayShift: number | MacroBucketOptions = 0,
+): number {
+    const opts = typeof dayShift === 'number' ? { dayShiftSec: dayShift } : dayShift;
+    const dayStart =
+        opts.twFuturesResetHour !== undefined
+            ? twFuturesTradingDayStart(timeSec, opts.twFuturesResetHour)
+            : Math.floor((timeSec + (opts.dayShiftSec ?? 0)) / DAY_SEC) * DAY_SEC;
     if (minutes >= 43200) {
-        const d = new Date(shifted * 1000);
+        const d = new Date(dayStart * 1000);
         return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
     }
     if (minutes >= 10080) {
         // Epoch (1970-01-01) is Thursday. Shift by 4 days to align to Monday.
-        return Math.floor((shifted - 4 * 86400) / 604800) * 604800 + 4 * 86400;
+        return Math.floor((dayStart - 4 * DAY_SEC) / 604800) * 604800 + 4 * DAY_SEC;
     }
-    return Math.floor(shifted / 86400) * 86400;
+    return dayStart;
 }
 
 // Aggregate 1-minute candles into N-minute, daily, weekly, or monthly bars.
 // 1 分 K 是 close-label-right（label 08:46 = 08:45:00–08:45:59 成交），
 // N 分 K 必須沿用同一慣例：ceil 到桶的收盤 label（5 分 K = 08:50、
 // 08:55…13:45，08:50 那根 = label 08:46–08:50）。floor 會整體早移
-// 一分鐘且開盤桶只剩 4 根。日 K 維持日曆日、週 K 對齊週一、月 K 對齊每月 1 日。
-// dayShiftSec：日／週／月 K 分桶前先加的位移 — 美股交易日在美東 21:00 換日，夜盤
-// 21:00–24:00 的 1 分 K 要歸下一個交易日（us-quotes US_TRADING_DAY_SHIFT_SEC）；
-// 台股不帶（依日曆日）
-export function aggregate(candles: Candle[], minutes: number, dayShiftSec = 0): Candle[] {
+// 一分鐘且開盤桶只剩 4 根。日 K 依交易日、週 K 對齊週一、月 K 對齊每月 1 日。
+// dayShift：日／週／月 K 分桶前的換日規則 — 美股在美東 21:00 換日（US_TRADING_DAY_SHIFT_SEC），
+// 台股期選在 15:00（長日盤 17:00）換日並跨週末併週一，台股現貨／指數不帶（依日曆日）。
+export function aggregate(
+    candles: Candle[],
+    minutes: number,
+    dayShift: number | MacroBucketOptions = 0,
+): Candle[] {
     if (minutes <= 1) return candles;
     const out: Candle[] = [];
     let cur: Candle | null = null;
@@ -73,7 +108,7 @@ export function aggregate(candles: Candle[], minutes: number, dayShiftSec = 0): 
     for (const c of candles) {
         const bucket =
             minutes >= 1440
-                ? macroBucketTime(c.time, minutes, dayShiftSec)
+                ? macroBucketTime(c.time, minutes, dayShift)
                 : Math.ceil(c.time / bucketSec) * bucketSec;
         if (!cur || cur.time !== bucket) {
             if (cur) out.push(cur);

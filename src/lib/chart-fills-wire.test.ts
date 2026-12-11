@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { chartFills } from './chart-fills';
 import { normalizeOrderEvent } from './order-report';
 import { projectOrderReport, projectTradeDeal } from './order-projection';
+import { tradingDayBucketOpts } from './intraday-session';
 import { aggregate, kbarsToCandles } from './utils/kbars';
 import type { ContractBase } from './types/contract';
 import type { AccountedTrade } from './types/order';
@@ -13,15 +14,19 @@ const owner: Account = { account_type: 'F', broker_id: 'F002000', account_id: 'f
 const chart: ContractBase = { security_type: 'FUT', exchange: 'TAIFEX', code: 'TXFR1', target_code: 'TXFJ6' } as ContractBase;
 const unix = (d: string) => Date.parse(`${d}+08:00`) / 1000;
 // 1 分 K（close-label-right）15:01–17:00，再用真正的 aggregate 組成 N 分 K
-function barsFor(minutes: number) {
+function barsFor(minutes: number, contract = chart) {
     const datetime: string[] = [];
     for (let t = Date.parse('2026-10-14T15:01:00Z'); t <= Date.parse('2026-10-14T17:00:00Z'); t += 60_000) datetime.push(new Date(t).toISOString().slice(0, 19).replace('T', ' '));
     const n = datetime.length;
-    return aggregate(kbarsToCandles({ datetime, Open: Array(n).fill(1), High: Array(n).fill(1), Low: Array(n).fill(1), Close: Array(n).fill(1), Volume: Array(n).fill(1) } as never), minutes);
+    return aggregate(
+        kbarsToCandles({ datetime, Open: Array(n).fill(1), High: Array(n).fill(1), Low: Array(n).fill(1), Close: Array(n).fill(1), Volume: Array(n).fill(1) } as never),
+        minutes,
+        tradingDayBucketOpts(contract),
+    );
 }
 const label = (time: number) => new Date(time * 1000).toISOString().slice(11, 16);
 const view = (rows: AccountedTrade[], minutes: number, contract = chart) =>
-    chartFills({ trades: rows, contract, account: owner, bars: barsFor(minutes), minutes, dayOnly: false }).map(f => `${label(f.time)} ${f.action} ${f.price}x${f.quantity}`);
+    chartFills({ trades: rows, contract, account: owner, bars: barsFor(minutes, contract), minutes, dayOnly: false }).map(f => `${label(f.time)} ${f.action} ${f.price}x${f.quantity}`);
 
 // REST /order/trades 的 Filled 列，逐字取自 2026-10-14 模擬環境 sidecar 1.7.8（帳號換成測試值）：
 // 沒有 order_datetime、monthly 合約 target_code 為空字串、deal.seq 是 '000001'。

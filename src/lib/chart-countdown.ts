@@ -14,10 +14,12 @@ import { contrastTextColor } from './chart-drawings';
 import { candleBarTime } from './chart-trade';
 import {
     hasNightSession,
+    isUsSessionKind,
     sessionNow,
     sessionWindowFor,
     type SessionKind,
 } from './intraday-session';
+import { twFuturesTradingDayStart } from './utils/kbars';
 
 const DAY = 86400;
 
@@ -69,8 +71,14 @@ export function barCloseCountdown(
         if (!clampEnd && !w.night) return null;
         const todayDay = Math.floor(now / DAY) * DAY;
         const startDay = Math.floor(w.start / DAY) * DAY;
+        const tradingDay =
+            !isUsSessionKind(kind) && hasNightSession(kind)
+                ? twFuturesTradingDayStart(now, clampEnd ? 15 : 17)
+                : null;
         const isCurrentDayBar =
-            lastBar.time === todayDay || (w.night && lastBar.time === startDay);
+            tradingDay !== null
+                ? lastBar.time === tradingDay
+                : lastBar.time === todayDay || (w.night && lastBar.time === startDay);
         if (!isCurrentDayBar) return null;
         const remainingSec = Math.max(0, Math.ceil(w.end - now));
         return { remainingSec, text: formatCountdown(remainingSec) };

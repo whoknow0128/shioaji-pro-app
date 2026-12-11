@@ -138,24 +138,57 @@ describe('chartFills', () => {
         expect(fills[0]?.ts).toBe(unix(date));
     });
 
-    it('groups daily fills like the daily bars do: by the calendar day of the 1-minute close label', () => {
-        // label 00:00 covers 23:59:00–23:59:59, so that minute belongs to the next day's bar (utils/kbars aggregate)
-        const dates = ['2026-10-12T23:58:59.999', '2026-10-12T23:59:00', '2026-10-12T23:59:59.999', '2026-10-13T00:00:00', '2026-10-13T23:58:59'];
-        const rows = [trade(dates.map((date, i) => deal(String(i), date)), {
+    it('groups stock daily fills by calendar day and futures daily fills by 15:00 trading day (with weekend roll)', () => {
+        // 台股現貨：label 00:00 涵蓋 23:59:00–23:59:59，依 1 分 K 結束日曆日分組
+        const stockDates = ['2026-10-12T23:58:59.999', '2026-10-12T23:59:00', '2026-10-13T00:00:00'];
+        const stockRows = [trade(stockDates.map((date, i) => deal(String(i), date)))];
+        const stockFills = project(stockRows, { minutes: 1440, bars: [bar('2026-10-12T00:00:00'), bar('2026-10-13T00:00:00')] });
+        expect(stockFills.map(fill => fill.time)).toEqual([
+            wall('2026-10-12T00:00:00'), wall('2026-10-13T00:00:00'), wall('2026-10-13T00:00:00'),
+        ]);
+
+        // 期貨：15:00 起算下一交易日，週五 15:00～週六 05:00 併入下週一
+        const futDates = [
+            '2026-10-12T13:45:00',
+            '2026-10-12T15:00:00',
+            '2026-10-12T23:59:30',
+            '2026-10-13T00:00:00',
+            '2026-10-13T13:45:00',
+            '2026-10-16T15:00:00',
+            '2026-10-17T03:00:00',
+        ];
+        const futRows = [trade(futDates.map((date, i) => deal(String(i), date)), {
             contract: future, account: futureAccount, order: { ...trade().order, account: futureAccount },
         })];
-        const fills = project(rows, { contract: future, account: futureAccount, minutes: 1440,
-            bars: [bar('2026-10-12T00:00:00'), bar('2026-10-13T00:00:00')] });
-        expect(fills.map(fill => fill.time)).toEqual([
-            wall('2026-10-12T00:00:00'), wall('2026-10-13T00:00:00'), wall('2026-10-13T00:00:00'),
-            wall('2026-10-13T00:00:00'), wall('2026-10-13T00:00:00'),
+        const futFills = project(futRows, {
+            contract: future,
+            account: futureAccount,
+            minutes: 1440,
+            bars: [bar('2026-10-12T00:00:00'), bar('2026-10-13T00:00:00'), bar('2026-10-19T00:00:00')],
+        });
+        expect(futFills.map(fill => fill.time)).toEqual([
+            wall('2026-10-12T00:00:00'),
+            wall('2026-10-13T00:00:00'),
+            wall('2026-10-13T00:00:00'),
+            wall('2026-10-13T00:00:00'),
+            wall('2026-10-13T00:00:00'),
+            wall('2026-10-19T00:00:00'),
+            wall('2026-10-19T00:00:00'),
         ]);
-        expect(fills.map(fill => fill.ts)).toEqual(dates.map(unix));
+        expect(futFills.map(fill => fill.ts)).toEqual(futDates.map(unix));
     });
 
     it('excludes night and pre-open fills from day-only daily bars while retaining opening and closing prints', () => {
-        const dates = ['00:30:00', '08:44:59', '08:45:00', '13:44:59', '13:45:00', '15:00:00', '21:30:00'];
-        const rows = [trade(dates.map((time, i) => deal(String(i), `2026-10-13T${time}`)), {
+        const dates = [
+            '2026-10-12T15:00:00',
+            '2026-10-12T21:30:00',
+            '2026-10-13T00:30:00',
+            '2026-10-13T08:44:59',
+            '2026-10-13T08:45:00',
+            '2026-10-13T13:44:59',
+            '2026-10-13T13:45:00',
+        ];
+        const rows = [trade(dates.map((date, i) => deal(String(i), date)), {
             contract: future, account: futureAccount, order: { ...trade().order, account: futureAccount },
         })];
         const options = { contract: future, account: futureAccount, minutes: 1440, bars: [bar('2026-10-13T00:00:00')] };

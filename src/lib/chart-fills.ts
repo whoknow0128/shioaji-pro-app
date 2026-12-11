@@ -1,5 +1,6 @@
 import { scopedFlashRows } from './flash-account';
-import { CLOSE_GRACE, isDaySessionTick, sessionWindowFor, supportsSessionSplit, type SessionContractLike } from './intraday-session';
+import { CLOSE_GRACE, isDaySessionTick, sessionWindowFor, supportsSessionSplit, tradingDayBucketOpts, type SessionContractLike } from './intraday-session';
+import { macroBucketTime } from './utils/kbars';
 import { stockQtyUnit } from './odd-lot';
 import type { ContractBase } from './types/contract';
 import type { Candle } from './types/market';
@@ -211,6 +212,7 @@ const sameDeal = (a: Deal | undefined, b: Deal | undefined) =>
 function scanDeals(entry: TradeRows, deals: readonly Deal[], { contract, minutes, dayOnly }: ChartFillsInput, orderId: string): void {
     const bucketSeconds = minutes * 60;
     const futures = contract.security_type === 'FUT' || contract.security_type === 'OPT';
+    const macroOpts = tradingDayBucketOpts(contract);
     for (let i = entry.scanned; i < deals.length; i += 1) {
         const deal = deals[i]!;
         if (!nonempty(deal.seq) || !positive(deal.price) || !positive(deal.quantity)
@@ -231,8 +233,8 @@ function scanDeals(entry: TradeRows, deals: readonly Deal[], { contract, minutes
         else entry.seqs.add(deal.seq);
         entry.rows.push({
             id, deal, fill: null, placed: false,
-            history: minutes >= 1440 ? Math.floor(label / DAY) * DAY : Math.ceil(label / bucketSeconds) * bucketSeconds,
-            live: minutes >= 1440 ? Math.floor(local / DAY) * DAY : Math.floor(local / bucketSeconds) * bucketSeconds + bucketSeconds,
+            history: minutes >= 1440 ? macroBucketTime(label, minutes, macroOpts) : Math.ceil(label / bucketSeconds) * bucketSeconds,
+            live: minutes >= 1440 ? macroBucketTime(local, minutes, macroOpts) : Math.floor(local / bucketSeconds) * bucketSeconds + bucketSeconds,
             // 股票的盤後定價、盤後零股不會有分 K；期貨、選擇權沒有盤後時段，日 K 當天那根一定會開出來
             waits: futures || minutes >= 1440 || isDaySessionTick(contract.security_type, local),
         });

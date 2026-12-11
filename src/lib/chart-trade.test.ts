@@ -41,12 +41,31 @@ describe('TW candle buckets stay as main', () => {
         expect(candleBarTime('FUT', hm(13, 46, 10), 1)).toBe(hm(13, 47));
         expect(candleBarTime('FUT', hm(13, 46, 10), 5)).toBe(hm(13, 50));
     });
-    it('daily, weekly, and monthly bars follow calendar buckets (main)', () => {
-        expect(candleBarTime('FUT', hm(23, 59, 30), 1440)).toBe(D);
+    it('daily, weekly, and monthly bars: stocks follow calendar buckets while futures roll at 15:00 (and 17:00 for long-day)', () => {
+        // 台股現貨維持日曆日
+        expect(candleBarTime('STK', hm(23, 59, 30), 1440)).toBe(D);
         // 2026-11-18 is Wednesday -> week starts Monday 2026-11-16
         expect(candleBarTime('STK', hm(10, 0, 0), 10080)).toBe(Date.UTC(2026, 10, 16) / 1000);
         // month starts 2026-11-01
         expect(candleBarTime('STK', hm(10, 0, 0), 43200)).toBe(Date.UTC(2026, 10, 1) / 1000);
+
+        // 期貨（週三 2026-11-18）：14:59:59 屬今天、15:00:00 起歸明天（週四 11/19）
+        const D19 = Date.UTC(2026, 10, 19) / 1000;
+        expect(candleBarTime('FUT', hm(14, 59, 59), 1440)).toBe(D);
+        expect(candleBarTime('FUT', hm(15, 0, 0), 1440)).toBe(D19);
+        expect(candleBarTime('FUT', hm(23, 59, 30), 1440)).toBe(D19);
+
+        // 週五（2026-11-20）15:00 夜盤起跨週末併入下週一（2026-11-23）的日 K 與週 K
+        const fri1500 = Date.UTC(2026, 10, 20, 15, 0, 0) / 1000;
+        const sat0300 = Date.UTC(2026, 10, 21, 3, 0, 0) / 1000;
+        const mon23 = Date.UTC(2026, 10, 23) / 1000;
+        expect(candleBarTime('FUT', fri1500, 1440)).toBe(mon23);
+        expect(candleBarTime('FUT', sat0300, 1440)).toBe(mon23);
+        expect(candleBarTime('FUT', fri1500, 10080)).toBe(mon23);
+
+        // 長日盤期貨（17:00 換日）：16:15 日盤收盤仍屬今天，17:25 夜盤起歸明天
+        expect(candleBarTime('FUT', hm(16, 15, 0), 1440, 17)).toBe(D);
+        expect(candleBarTime('FUT', hm(17, 25, 0), 1440, 17)).toBe(D19);
     });
 });
 
