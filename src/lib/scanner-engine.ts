@@ -546,7 +546,6 @@ async function executeTrade(target: ScanTarget, currentPrice: number) {
         const contract = await ensureContract(target.code);
         // PoC: 預設使用買單，實際可能需要讓使用者在 UI 選擇買或賣
         await placeQuickOrder(contract, 'Buy', null, target.quantity || 1, {
-            bypassRisk: false, 
             source: 'auto',
         });
         notify({ kind: 'ok', title: '策略自動下單', body: `${target.code} 自動買進 ${target.quantity} 張`, channel: 'strategy-scanner' });

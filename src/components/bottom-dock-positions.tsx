@@ -1,4 +1,5 @@
 import { canTrade } from '../lib/account-tradable';
+import { voiceIntentSend } from '../lib/broadcast/broadcast-intent';
 // src/components/bottom-dock-positions.tsx — 持倉 tab：響應式欄位、
 // 分帳戶區段、批次市價平倉（arm-lock 防誤觸）
 
@@ -48,6 +49,8 @@ import {
     type MarketFilter,
     type SizeClass,
     type ViewMode,
+    usInScope,
+    usScopeVisible,
 } from './bottom-dock-shared';
 import { usLinkKey } from '../lib/contract-key';
 import { decAdd, fmtDec, fmtUsAvgPrice, fmtUsPrice } from '../lib/us/decimal';
@@ -177,13 +180,15 @@ export function PositionsPane({
         return s;
     }, [rows, sort]);
 
-    // 美股列：只篩期貨或選了單一台股帳戶時不顯示
-    const usVisible = !!us && market !== 'F' && !scopeKey;
+    // 美股列：全部／美股 chip，且帳戶範圍是全部或該 H 帳戶（usInScope）；
+    // 篩證券／期貨或選了單一台股帳戶時不顯示
+    const usVisible = !!us && usScopeVisible(market, scopeKey);
     const usRows = useMemo<UsPositionRow[]>(() => {
         if (!us || !usVisible || us.status !== 'ready') return [];
-        if (sort === 'code') return [...us.positions].sort((a, b) => a.code.localeCompare(b.code));
-        return us.positions;
-    }, [us, usVisible, sort]);
+        const inScope = us.positions.filter(p => usInScope(p.account, market, scopeKey));
+        if (sort === 'code') return inScope.sort((a, b) => a.code.localeCompare(b.code));
+        return inScope;
+    }, [us, usVisible, sort, market, scopeKey]);
     const usNotice = !usVisible || !us ? null
         : us.status === 'unsupported' ? { err: false, text: US_POSITIONS_UNAVAILABLE }
         : us.status === 'error' ? { err: true, text: us.error ?? '美股庫存查詢失敗，請按更新重試' }
@@ -297,12 +302,31 @@ export function PositionsPane({
         if (contractMarket(contract.security_type) !== account.account_type) throw new Error('商品與持倉帳戶市場不符，未送出委託');
         blockIfReconciling(p);
         const exit = p.direction === 'Buy' ? 'Sell' : 'Buy';
+        // 語音播報的語意：反手與「股票平倉」在回報裡看不出來
+        //（反手用 ocType=Auto，與一般新倉相同；股票沒有 oc_type 欄位），
+        // 由下單處標記，播報層才會念「反手委託 買進 …」「平倉賣出 …」。
+        // 期貨平倉不必標：回報本身已帶 ocType=Cover，播報層自己認得。
+        // 標記在確認視窗與風控之後、真正送出前才登記（voiceIntentSend），並帶帳戶。
+        const voiceLabel = isStockPosition(p) ? '平倉' : mode2 === 'reverse' ? '反手' : null;
         if (isStockPosition(p)) {
             // 下單確認視窗開著時也可能變成待對帳：真正送出前再查一次
-            await placeStockExitByShares(contract, exit, p.quantity, account, { beforeSend: () => blockIfReconciling(p) });
+            // 股票可能拆成「整張＋零股」兩筆 → 由 placeStockExitByShares 逐腳標記
+            await placeStockExitByShares(contract, exit, p.quantity, account, {
+                beforeSend: () => blockIfReconciling(p),
+                voiceLabel: voiceLabel ?? undefined,
+            });
         } else {
-            await placeQuickOrder(contract, exit, null, mode2 === 'reverse' ? p.quantity * 2 : p.quantity,
-                { account, ocType: mode2 === 'reverse' ? 'Auto' : 'Cover', beforeSend: () => blockIfReconciling(p) });
+            const voice = voiceIntentSend(
+                voiceLabel ? { code: contract.code, label: voiceLabel, account } : null,
+                () => blockIfReconciling(p),
+            );
+            try {
+                await placeQuickOrder(contract, exit, null, mode2 === 'reverse' ? p.quantity * 2 : p.quantity,
+                    { account, ocType: mode2 === 'reverse' ? 'Auto' : 'Cover', beforeSend: voice.beforeSend });
+            } catch (e) {
+                voice.settle(e);
+                throw e;
+            }
         }
         return { exit, qty: mode2 === 'reverse' ? p.quantity * 2 : p.quantity };
     };

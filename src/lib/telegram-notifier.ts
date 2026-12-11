@@ -33,7 +33,7 @@ export function initTelegramNotifier() {
 
             // 只有當設定檔有填寫 Token 與 ChatID 時才發送
             if (token && chatId) {
-                const icon = n.kind === 'err' ? '❌' : n.kind === 'ok' ? '✅' : '🔔';
+                const icon = n.kind === 'err' ? '[錯誤]' : n.kind === 'ok' ? '[完成]' : '[通知]';
                 const source = telegramSourceTag();
                 void sendToTelegram(token, chatId, `${icon} 【${n.title}】\n${n.body || ''}\n(來源: ${source})`);
             } else {

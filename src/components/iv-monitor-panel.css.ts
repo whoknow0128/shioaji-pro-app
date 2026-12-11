@@ -2,6 +2,7 @@
 
 import { style, styleVariants } from '@vanilla-extract/css';
 import { vars } from '../theme.css';
+import { tint } from '../ui/tint';
 
 export const root = style({
     display: 'flex',
@@ -16,8 +17,8 @@ export const toolbar = style({
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: vars.space.sm,
-    padding: `${vars.space.xs} ${vars.space.sm}`,
+    gap: vars.space[4],
+    padding: `${vars.space[2]} ${vars.space[4]}`,
     borderBottom: `1px solid ${vars.color.border}`,
     background: vars.color.panelRaised,
     flexShrink: 0,
@@ -35,9 +36,9 @@ export const sessionGroup = style({
 export const sessionBtn = styleVariants({
     active: {
         border: 'none',
-        padding: '3px 8px',
+        padding: `${vars.space[1]} ${vars.space[4]}`,
         fontFamily: vars.font.display,
-        fontSize: '0.68rem',
+        fontSize: vars.fontSize[1],
         fontWeight: 600,
         cursor: 'pointer',
         background: vars.color.accentDim,
@@ -45,9 +46,9 @@ export const sessionBtn = styleVariants({
     },
     normal: {
         border: 'none',
-        padding: '3px 8px',
+        padding: `${vars.space[1]} ${vars.space[4]}`,
         fontFamily: vars.font.display,
-        fontSize: '0.68rem',
+        fontSize: vars.fontSize[1],
         fontWeight: 500,
         cursor: 'pointer',
         background: 'transparent',
@@ -62,13 +63,13 @@ export const sessionBtn = styleVariants({
 export const atmBadge = style({
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '4px',
-    padding: '2px 8px',
+    gap: vars.space[2],
+    padding: `${vars.space[1]} ${vars.space[4]}`,
     borderRadius: vars.radius.sm,
     background: vars.color.muted,
     border: `1px solid ${vars.color.border}`,
     fontFamily: vars.font.mono,
-    fontSize: '0.7rem',
+    fontSize: vars.fontSize[2],
     color: vars.color.foreground,
     whiteSpace: 'nowrap',
 });
@@ -77,15 +78,15 @@ export const toolbarRight = style({
     marginLeft: 'auto',
     display: 'flex',
     alignItems: 'center',
-    gap: vars.space.xs,
+    gap: vars.space[2],
 });
 
 const soundBtnBase = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '26px',
-    height: '26px',
+    width: vars.controlHeight.sm,
+    height: vars.controlHeight.sm,
     borderRadius: vars.radius.sm,
     border: `1px solid ${vars.color.border}`,
     cursor: 'pointer',
@@ -114,8 +115,8 @@ export const soundBtn = styleVariants({
 export const summaryGrid = style({
     display: 'grid',
     gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: vars.space.xs,
-    padding: `${vars.space.xs} ${vars.space.sm}`,
+    gap: vars.space[2],
+    padding: `${vars.space[2]} ${vars.space[4]}`,
     borderBottom: `1px solid ${vars.color.border}`,
     flexShrink: 0,
     '@media': {
@@ -128,8 +129,8 @@ export const summaryGrid = style({
 export const card = style({
     display: 'flex',
     flexDirection: 'column',
-    gap: '2px',
-    padding: `${vars.space.xs} ${vars.space.sm}`,
+    gap: vars.space[1],
+    padding: `${vars.space[2]} ${vars.space[4]}`,
     background: vars.color.inset,
     border: `1px solid ${vars.color.border}`,
     borderRadius: vars.radius.sm,
@@ -138,7 +139,7 @@ export const card = style({
 
 export const cardLabel = style({
     fontFamily: vars.font.display,
-    fontSize: '0.65rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 600,
     color: vars.color.mutedForeground,
     letterSpacing: '0.03em',
@@ -150,14 +151,14 @@ export const cardLabel = style({
 export const cardRow = style({
     display: 'flex',
     alignItems: 'baseline',
-    gap: vars.space.xs,
+    gap: vars.space[2],
     flexWrap: 'wrap',
 });
 
 export const cardValue = style({
     fontFamily: vars.font.mono,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: '0.92rem',
+    fontSize: vars.fontSize[5],
     fontWeight: 700,
     color: vars.color.foreground,
 });
@@ -165,19 +166,19 @@ export const cardValue = style({
 export const cardSub = style({
     fontFamily: vars.font.mono,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: '0.7rem',
+    fontSize: vars.fontSize[2],
     color: vars.color.mutedForeground,
 });
 
 const regimeBase = {
     display: 'flex',
     alignItems: 'center',
-    gap: vars.space.sm,
-    padding: `4px ${vars.space.sm}`,
+    gap: vars.space[4],
+    padding: `${vars.space[2]} ${vars.space[4]}`,
     borderBottom: `1px solid ${vars.color.border}`,
     borderLeftWidth: '3px',
     borderLeftStyle: 'solid' as const,
-    fontSize: '0.72rem',
+    fontSize: vars.fontSize[2],
     flexShrink: 0,
     flexWrap: 'wrap' as const,
 };
@@ -201,7 +202,7 @@ export const regimeBar = styleVariants({
     crush: {
         ...regimeBase,
         background: vars.color.muted,
-        borderLeftColor: vars.color.amber,
+        borderLeftColor: vars.color.warning,
     },
     neutral: {
         ...regimeBase,
@@ -213,25 +214,25 @@ export const regimeBar = styleVariants({
 export const regimeBadge = style({
     fontFamily: vars.font.display,
     fontWeight: 700,
-    fontSize: '0.72rem',
+    fontSize: vars.fontSize[2],
     color: vars.color.foreground,
     whiteSpace: 'nowrap',
 });
 
 export const regimeHint = style({
     color: vars.color.mutedForeground,
-    fontSize: '0.7rem',
+    fontSize: vars.fontSize[2],
     minWidth: 0,
     flex: 1,
 });
 
 export const volTag = style({
-    padding: '1px 6px',
+    padding: `${vars.space[1]} ${vars.space[3]}`,
     borderRadius: vars.radius.sm,
-    background: vars.color.amber,
-    color: '#0a0c10',
+    background: vars.color.warning,
+    color: vars.color.warningSolidForeground,
     fontFamily: vars.font.display,
-    fontSize: '0.65rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 700,
     whiteSpace: 'nowrap',
 });
@@ -240,8 +241,8 @@ export const oppBar = styleVariants({
     bull: {
         display: 'flex',
         flexDirection: 'column',
-        gap: '4px',
-        padding: `5px ${vars.space.sm}`,
+        gap: vars.space[2],
+        padding: `${vars.space[2]} ${vars.space[4]}`,
         borderBottom: `1px solid ${vars.color.border}`,
         borderLeft: `3px solid ${vars.color.up}`,
         background: vars.color.upDim,
@@ -250,8 +251,8 @@ export const oppBar = styleVariants({
     bear: {
         display: 'flex',
         flexDirection: 'column',
-        gap: '4px',
-        padding: `5px ${vars.space.sm}`,
+        gap: vars.space[2],
+        padding: `${vars.space[2]} ${vars.space[4]}`,
         borderBottom: `1px solid ${vars.color.border}`,
         borderLeft: `3px solid ${vars.color.down}`,
         background: vars.color.downDim,
@@ -260,8 +261,8 @@ export const oppBar = styleVariants({
     neutral: {
         display: 'flex',
         flexDirection: 'column',
-        gap: '4px',
-        padding: `5px ${vars.space.sm}`,
+        gap: vars.space[2],
+        padding: `${vars.space[2]} ${vars.space[4]}`,
         borderBottom: `1px solid ${vars.color.border}`,
         borderLeft: `3px solid ${vars.color.borderBright}`,
         background: vars.color.inset,
@@ -273,38 +274,38 @@ export const oppHeader = style({
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: vars.space.xs,
+    gap: vars.space[2],
 });
 
 export const biasPill = styleVariants({
     bull: {
-        padding: '1px 6px',
+        padding: `${vars.space[1]} ${vars.space[3]}`,
         borderRadius: vars.radius.sm,
-        background: vars.color.up,
-        color: '#ffffff',
+        background: vars.color.upSolid,
+        color: vars.color.upForeground,
         fontFamily: vars.font.display,
-        fontSize: '0.65rem',
+        fontSize: vars.fontSize[1],
         fontWeight: 700,
         whiteSpace: 'nowrap',
     },
     bear: {
-        padding: '1px 6px',
+        padding: `${vars.space[1]} ${vars.space[3]}`,
         borderRadius: vars.radius.sm,
-        background: vars.color.down,
-        color: '#ffffff',
+        background: vars.color.downSolid,
+        color: vars.color.downForeground,
         fontFamily: vars.font.display,
-        fontSize: '0.65rem',
+        fontSize: vars.fontSize[1],
         fontWeight: 700,
         whiteSpace: 'nowrap',
     },
     neutral: {
-        padding: '1px 6px',
+        padding: `${vars.space[1]} ${vars.space[3]}`,
         borderRadius: vars.radius.sm,
         background: vars.color.muted,
         color: vars.color.mutedForeground,
         border: `1px solid ${vars.color.borderBright}`,
         fontFamily: vars.font.display,
-        fontSize: '0.65rem',
+        fontSize: vars.fontSize[1],
         fontWeight: 700,
         whiteSpace: 'nowrap',
     },
@@ -312,45 +313,45 @@ export const biasPill = styleVariants({
 
 export const oppTitle = style({
     fontFamily: vars.font.display,
-    fontSize: '0.73rem',
+    fontSize: vars.fontSize[2],
     fontWeight: 700,
     color: vars.color.foreground,
 });
 
 export const oppStrength = style({
     fontFamily: vars.font.mono,
-    fontSize: '0.65rem',
+    fontSize: vars.fontSize[1],
     letterSpacing: '1px',
-    color: vars.color.amber,
+    color: vars.color.warning,
 });
 
 export const oppScore = style({
-    padding: '1px 6px',
+    padding: `${vars.space[1]} ${vars.space[3]}`,
     borderRadius: vars.radius.sm,
     background: vars.color.panel,
     border: `1px solid ${vars.color.border}`,
     fontFamily: vars.font.mono,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: '0.65rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 600,
     color: vars.color.foreground,
     whiteSpace: 'nowrap',
 });
 
 export const oppPending = style({
-    padding: '1px 6px',
+    padding: `${vars.space[1]} ${vars.space[3]}`,
     borderRadius: vars.radius.sm,
-    background: 'rgba(224, 164, 60, 0.14)',
-    border: `1px solid ${vars.color.amber}`,
+    background: vars.color.warningBg,
+    border: `1px solid ${vars.color.warning}`,
     fontFamily: vars.font.display,
-    fontSize: '0.64rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 600,
-    color: vars.color.amber,
+    color: vars.color.warning,
     whiteSpace: 'nowrap',
 });
 
 export const oppAction = style({
-    fontSize: '0.71rem',
+    fontSize: vars.fontSize[2],
     color: vars.color.foreground,
     fontWeight: 500,
 });
@@ -359,22 +360,22 @@ export const oppMetaRow = style({
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '4px',
+    gap: vars.space[2],
 });
 
 export const oppReasonTag = style({
-    padding: '1px 5px',
+    padding: `${vars.space[1]} ${vars.space[2]}`,
     borderRadius: vars.radius.sm,
     background: vars.color.panel,
     border: `1px solid ${vars.color.border}`,
     fontFamily: vars.font.mono,
-    fontSize: '0.65rem',
+    fontSize: vars.fontSize[1],
     color: vars.color.mutedForeground,
     whiteSpace: 'nowrap',
 });
 
 export const oppCaution = style({
-    fontSize: '0.66rem',
+    fontSize: vars.fontSize[1],
     color: vars.color.mutedForeground,
     marginLeft: 'auto',
 });
@@ -383,7 +384,7 @@ export const oppLinks = style({
     marginLeft: 'auto',
     display: 'flex',
     alignItems: 'center',
-    gap: '4px',
+    gap: vars.space[2],
 });
 
 export const oppLinkBtn = style({
@@ -392,8 +393,8 @@ export const oppLinkBtn = style({
     background: vars.color.panel,
     color: vars.color.foreground,
     fontFamily: vars.font.mono,
-    fontSize: '0.65rem',
-    padding: '1px 6px',
+    fontSize: vars.fontSize[1],
+    padding: `${vars.space[1]} ${vars.space[3]}`,
     cursor: 'pointer',
     whiteSpace: 'nowrap',
     ':hover': {
@@ -406,21 +407,21 @@ export const eventList = style({
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '4px',
-    paddingTop: '2px',
+    gap: vars.space[2],
+    paddingTop: vars.space[1],
     borderTop: `1px dashed ${vars.color.border}`,
 });
 
 export const eventChip = style({
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '4px',
-    padding: '1px 5px',
+    gap: vars.space[2],
+    padding: `${vars.space[1]} ${vars.space[2]}`,
     borderRadius: vars.radius.sm,
     background: vars.color.panelRaised,
     border: `1px solid ${vars.color.border}`,
     fontFamily: vars.font.mono,
-    fontSize: '0.63rem',
+    fontSize: vars.fontSize[1],
     color: vars.color.mutedForeground,
     whiteSpace: 'nowrap',
 });
@@ -446,13 +447,13 @@ export const chartLegend = style({
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: vars.space.sm,
+    gap: vars.space[4],
     pointerEvents: 'none',
     fontFamily: vars.font.mono,
-    fontSize: '0.68rem',
+    fontSize: vars.fontSize[1],
     color: vars.color.mutedForeground,
-    background: 'rgba(10, 12, 16, 0.55)',
-    padding: '2px 6px',
+    background: tint('panel', 0.55),
+    padding: `${vars.space[1]} ${vars.space[3]}`,
     borderRadius: vars.radius.sm,
 });
 
@@ -460,7 +461,7 @@ export const legendDot = style({
     display: 'inline-block',
     width: '8px',
     height: '2px',
-    marginRight: '4px',
+    marginRight: vars.space[2],
     verticalAlign: 'middle',
 });
 
@@ -473,14 +474,14 @@ export const atmPriceLabel = style({
     pointerEvents: 'none',
     fontFamily: vars.font.mono,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: '0.64rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 600,
     lineHeight: 1.2,
-    padding: '1px 5px',
+    padding: `${vars.space[1]} ${vars.space[2]}`,
     borderRadius: vars.radius.sm,
-    color: vars.color.amber,
+    color: vars.color.warning,
     background: vars.color.panelRaised,
-    border: `1px solid ${vars.color.amber}`,
+    border: `1px solid ${vars.color.warning}`,
     whiteSpace: 'nowrap',
 });
 
@@ -496,17 +497,17 @@ export const table = style({
     borderCollapse: 'collapse',
     fontFamily: vars.font.mono,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: '0.72rem',
+    fontSize: vars.fontSize[2],
 });
 
 export const th = style({
     position: 'sticky',
     top: 0,
     zIndex: 1,
-    padding: '4px 6px',
+    padding: `${vars.space[2]} ${vars.space[3]}`,
     textAlign: 'right',
     fontFamily: vars.font.display,
-    fontSize: '0.66rem',
+    fontSize: vars.fontSize[1],
     fontWeight: 600,
     color: vars.color.mutedForeground,
     background: vars.color.panelRaised,
@@ -522,7 +523,7 @@ export const thCenter = style([
 ]);
 
 export const td = style({
-    padding: '4px 6px',
+    padding: `${vars.space[2]} ${vars.space[3]}`,
     textAlign: 'right',
     borderBottom: `1px solid ${vars.color.border}`,
     color: vars.color.foreground,
@@ -560,5 +561,5 @@ export const empty = style({
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
-    padding: vars.space.md,
+    padding: vars.space[6],
 });

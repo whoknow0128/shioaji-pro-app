@@ -10,6 +10,7 @@ import type { ServerEnvNotice as Notice } from '../lib/server-env-notice';
 import type { StreamStatus } from '../lib/stream';
 import type { Health } from '../lib/types/health';
 import { Orb } from './orb';
+import { icon } from './controls.css';
 import * as styles from './hud-header.css';
 
 export function ServerEnvNotice({ notice, onOpen }: { notice: Notice; onOpen: () => void }) {
@@ -148,7 +149,7 @@ export function WebCaHint({
     if (simulation !== false || !warning) return null;
     return (
         <span className={styles.webServerHint} role='status' title={warning.title}>
-            <CircleAlert size={13} aria-hidden />
+            <CircleAlert className={icon.inline} aria-hidden />
             {warning.label}
         </span>
     );

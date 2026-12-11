@@ -86,8 +86,9 @@ describe('WebCaHint', () => {
     });
 
     it('warns when production CA expires within 30 days and stays silent when valid', async () => {
+        const futureExpire = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 19);
         mocks.fetchHealth.mockResolvedValue({ status: 'healthy', version: '1.8.0', timestamp: '', token_expires_in_seconds: 3600, token_stale: false, next_maintenance: '', ca_expired: false, ca_expires_in_days: 7 });
-        mocks.fetchCaExpire.mockResolvedValue({ person_id: 'A123456789', expire_time: '2026-12-11T00:00:00' });
+        mocks.fetchCaExpire.mockResolvedValue({ person_id: 'A123456789', expire_time: futureExpire });
         await render(createElement(WebCaHint, { simulation: false, streamStatus: 'live', personId: 'A123456789' }));
         expect(JSON.stringify(view.toJSON())).toContain('CA 7 天後到期');
 

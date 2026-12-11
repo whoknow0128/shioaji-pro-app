@@ -43,6 +43,7 @@ import {
     Table,
     TrendingUp,
     Users,
+    Volume2,
     Zap,
 } from 'lucide-react';
 import {
@@ -108,6 +109,7 @@ const PANEL_ICONS: Record<BlockType, LucideIcon> = {
     backtest: FlaskConical,
     assistant: Bot,
     scanner: Radio,
+    broadcast: Volume2,
 };
 
 const ALL_TYPES = Object.keys(BLOCK_META) as BlockType[];

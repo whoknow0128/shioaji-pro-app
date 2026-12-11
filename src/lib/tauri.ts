@@ -42,7 +42,7 @@ import {
 import { FAST_START_SCHEDULE, STOP_SCHEDULE, pollDelay, pollUntil, throttled } from './poll-until';
 import { serverHealthReady } from './server-health';
 import { BINARY_PROBLEM_TEXT, classifyServerStart, type BinaryProblem, type ServerStartError, type StartFailureStage } from './server-start-error';
-import { serverIdentityVerified, setServerIdentityVerified } from './server-identity';
+import { serverIdentityVerified, serverReadsReady, setServerIdentityVerified } from './server-identity';
 import {
     boundPorts,
     freePortAfterStop,
@@ -295,7 +295,12 @@ export async function nativeOwnsHarnessSidecar(port: number): Promise<boolean> {
 let harnessRecoveryInFlight: Promise<StartResult | null> | null = null;
 let harnessRecoveryReloaded = false;
 let harnessFailureWatch: object | null = null;
-function reloadIfConfiguredServerHealthy(): void {
+/** Keeps watching, without a time limit, until a server matching the saved
+ *  settings is healthy, then reloads so boot verifies it. Use as the
+ *  onTimeout of reloadWhenHealthy: until boot verifies a server this page
+ *  sends no trading reads, so a page kept after the 90 s wait must not stay
+ *  dark once a slow server comes up. */
+export function reloadIfConfiguredServerHealthy(): void {
     if (harnessFailureWatch || isChildWindow()) return;
     const watch = {};
     harnessFailureWatch = watch;
@@ -328,7 +333,10 @@ function reloadIfConfiguredServerHealthy(): void {
                     !!candidate.port && await nativeOwnsHarnessSidecar(candidate.port))) return false;
                 // another program's server: the same environment and account only (#285)
                 if (await foreignServerCheck(candidate, settings)) return false;
-                return !settings.production || !settings.caPath ||
+                // CA only gates ordering: a page that cannot read yet reloads once the
+                // server is healthy even with CA inactive (boot then opens reads only);
+                // a page that already reads waits for CA before reloading again.
+                return !settings.production || !settings.caPath || !serverReadsReady() ||
                     (!!candidate.port && await caActive(candidate.port, scheme));
             });
             if (harnessFailureWatch !== watch || !status?.running) return;
@@ -1453,6 +1461,8 @@ export async function openPopout(
     // 面板設定帶進彈出視窗當初始值（例：session = 圖表時段選擇）
     extra: Record<string, string> = {},
     onCreated?: () => void,
+    // false：視窗已開時不拉到最前面（五檔點價沒收到閃電下單面板的鎖定 ack 時，lib/flash-focus.ts）
+    raiseExisting = true,
 ) {
     const qs = new URLSearchParams({ popout: type, code: code ?? '', ...extra });
     if (!isTauri) {
@@ -1472,7 +1482,7 @@ export async function openPopout(
         if (opened?.location.href === 'about:blank') {
             onCreated?.();
             opened.location.replace(`${window.location.pathname}?${qs}`);
-        } else {
+        } else if (raiseExisting) {
             opened?.focus();
         }
         return;
@@ -1486,6 +1496,7 @@ export async function openPopout(
         : `popout-${type}-${++popoutCounter}`;
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
+        if (!raiseExisting) return;
         await existing.show();
         await existing.setFocus();
         return;

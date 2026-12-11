@@ -85,6 +85,7 @@
             "company",
             "volprofile",
             "optchain",
+            "ivmonitor",
             "stockfutures",
             "warrants",
             "replay",
@@ -102,7 +103,9 @@
             "signals",
             "optpnl",
             "backtest",
-            "assistant"
+            "assistant",
+            "scanner",
+            "broadcast"
           ]
         },
         "x": {

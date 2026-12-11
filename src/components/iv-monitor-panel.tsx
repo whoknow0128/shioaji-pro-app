@@ -19,6 +19,7 @@ import {
 } from 'lightweight-charts';
 import { Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { icon } from './controls.css';
 import { useLiveSnapshots } from '../hooks/use-live-snapshots';
 import { useQuery } from '../hooks/use-query';
 import { useQuote } from '../hooks/use-stream';
@@ -723,6 +724,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
     useEffect(() => {
         if (!chartEl) return;
 
+        const chartFontSize = 10;
         const chart = createChart(chartEl, {
             width: chartEl.clientWidth || 400,
             height: chartEl.clientHeight || 220,
@@ -730,7 +732,7 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
                 background: { type: ColorType.Solid, color: 'transparent' },
                 textColor: chartColors.text,
                 fontFamily: 'JetBrains Mono, monospace',
-                fontSize: 10,
+                fontSize: chartFontSize,
             },
             grid: {
                 vertLines: { color: chartColors.grid },
@@ -1120,9 +1122,9 @@ export function IvMonitorPanel({ onPick }: { onPick: (code: string) => void }) {
                         }}
                     >
                         {soundAlertOn ? (
-                            <Volume2 size={12} aria-hidden="true" />
+                            <Volume2 className={icon.sm} aria-hidden="true" />
                         ) : (
-                            <VolumeX size={12} aria-hidden="true" />
+                            <VolumeX className={icon.sm} aria-hidden="true" />
                         )}
                     </button>
                     <RefreshButton

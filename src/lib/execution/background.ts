@@ -25,7 +25,9 @@ import { currentProtectionEnv, onProtectionEnvChange } from '../protection-env';
 import { pinQuote } from '../quote-ownership';
 import { getStreamStatus, onAnyBidAsk, onAnyTick, onOddLotTick, subscribeStatusStore } from '../stream';
 import { notify } from '../trade';
+import { secretMoney } from '../privacy';
 import { envKeyOf } from './adapter';
+import { prunePctPrograms } from './background-bracket';
 import { programFinished } from './background-view';
 import {
     BRACKET_COMMAND,
@@ -466,6 +468,8 @@ const swept = new Map<string, number>(); // program id → version already tried
  * version: a refused remove is not retried until the program changes; the
  * engine's change event refreshes the list). */
 function housekeeping() {
+    // % 換算的背景括號單記號：只清已結束、已刪除的
+    prunePctPrograms(programs, programFinished);
     for (const p of programs) {
         if ((p.kind !== 'trigger' && p.kind !== 'flatten') || !programFinished(p) || removing.has(p.id) || swept.get(p.id) === p.version) continue;
         swept.set(p.id, p.version);
@@ -516,6 +520,9 @@ const NOTICE_TEXT: Record<string, string> = {
     fired: '背景觸價單已觸發',
     needsConfirm: '背景觸價單待確認：恢復盯價時已穿價，未自動送單',
     notSent: '背景觸價單未送出',
+    // #479 a chart stop / take on cash shares sent what is held (detail:
+    // 「可賣出現股僅 X 張…其餘 Y 張未保護」, as the main window says)
+    sentLess: '背景觸價單已減量送出：可賣出現股不足',
     unknown: '背景觸價單送出結果不明（不會自動重送）',
     'session.lapsed': '背景觸價單：盤別已結束',
     expired: '背景條件單已到期或時間已過，沒有送出',
@@ -532,6 +539,12 @@ const BRACKET_FIRED_TEXT: Record<string, string> = {
     notSent: '背景括號單出場未送出',
     unknown: '背景括號單出場送出結果不明（不會自動重送）',
 };
+
+/** The quantities of a reduced send (「2 張」「300 股」) are masked like the
+ * main window's (遮金額). */
+function secretQuantities(text: string): string {
+    return text.replace(/\d+ [張股]/g, q => secretMoney(q));
+}
 
 const INFO_NOTICES = new Set(['fired', 'needsConfirm', 'expired', 'flatten.started', 'flatten.done', 'handled', 'bracket.rearmed', 'bracket.autoRearmed', 'protectedAgain']);
 
@@ -711,7 +724,12 @@ export function startBackgroundExecution(): void {
                         || n.code.startsWith('bracket.') || n.code === 'protectedAgain';
                     const title = bracket ? (BRACKET_NOTICE_TEXT[n.code] ?? BRACKET_FIRED_TEXT[n.code]) : NOTICE_TEXT[n.code];
                     const byFlatten = n.code === 'handled' && takeEndedByFlatten(n.programId);
-                    if (title) notify({ kind: INFO_NOTICES.has(n.code) ? 'info' : 'err', title, body: noticeBody(n.code, n.detail, byFlatten) ?? '' });
+                    const body = noticeBody(n.code, n.detail, byFlatten) ?? '';
+                    if (!title) continue;
+                    // #479 a reduced send is a partial protection: a warning; the
+                    // title already says 背景, the engine's 「背景執行：」 is dropped
+                    if (n.code === 'sentLess') notify({ kind: 'warn', title, body: secretQuantities(body.replace(/^背景執行：/, '')) });
+                    else notify({ kind: INFO_NOTICES.has(n.code) ? 'info' : 'err', title, body });
                 }
             });
         }

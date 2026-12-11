@@ -4,15 +4,18 @@ import { canTrade } from './account-tradable';
 import { createAccountQuery } from './account-query';
 import { remainingWorkingOrderQuantity } from './working-order-quantity';
 import { getApiBase } from './runtime';
+import { voiceIntentSend } from './broadcast/broadcast-intent';
 import { cancellationSummary } from './trade-mutations';
 // src/lib/trade.ts — one-shot order helper + in-app notification channel
+// 改送單、刪單、改單之前，先讀 docs/design/ux-guidelines.md〈交易安全〉。
 
 import { getAccountState } from './account-store';
 import { trackActivity } from './activity';
 import { accountConfirmLabel, requestOrderConfirm } from './order-confirm';
 import { creditLabel, isOddLot, lotLabel, ODD_LOT_TEXT, orderQtyUnit, stockOrderProblem, type CreditLabel } from './odd-lot';
 import { futuresOrderProblem, quickOrderNote } from './order-conditions';
-import { checkOrderAllowed, getRiskSettings } from './risk';
+import { checkOrderAllowed, dailyLossLimitReached, getRiskSettings } from './risk';
+import type { ManualExitCheck } from './conditional/exit-intent';
 import {
     cancelOrders,
     fetchTrades,
@@ -36,7 +39,8 @@ import {
 export type NoticeChannel = 'strategy-scanner';
 
 export interface AppNotice {
-    kind: 'ok' | 'err' | 'info';
+    /** warn: a partial outcome the user should look at (not a failure). */
+    kind: 'ok' | 'err' | 'warn' | 'info';
     title: string;
     body: string;
     channel?: NoticeChannel;
@@ -199,6 +203,10 @@ export async function placeQuickOrder(
     quantity: number,
     opts?: {
         bypassRisk?: boolean;
+        // #478 the risk checks treat it as an entry whatever it does to the
+        // position (a bracket entry, an entry trigger): otherwise an order
+        // that only closes what is held passes the daily-loss limit
+        riskRole?: 'entry';
         orderLot?: StockOrderLot;
         account?: Account;
         ocType?: FuturesOCType;
@@ -284,8 +292,25 @@ export async function placeQuickOrder(
         if (problem) throw mutationNotStartedError(problem);
     }
     const credit = isFuturesContract(contract) ? undefined : creditLabel(action, orderCond, daytradeShort);
+    // #478 a close of what is held passes the daily-loss limit; read again
+    // after the confirmation and right before dispatch (positions and orders
+    // may have moved meanwhile). The classification (and the trading state
+    // it reads) loads only when the limit is reached.
+    const exitShape = {
+        account: capturedAccount, orderCode: contract.target_code || contract.code, action, quantity,
+        ...(odd ? { orderLot: opts?.orderLot } : {}), orderCond, daytradeShort,
+        ...(isFuturesContract(contract) ? { octype: opts?.ocType ?? 'Auto' } : {}),
+    };
+    let exitMod: typeof import('./conditional/exit-intent') | null = null;
+    let lastExit: ManualExitCheck | null = null;
+    const exitFn = () => exitMod ? () => (lastExit = exitMod!.manualExitCheck(exitShape)) : undefined;
+    const exitCheck = async (): Promise<(() => ManualExitCheck) | undefined> => {
+        if (opts?.bypassRisk || opts?.riskRole === 'entry' || !dailyLossLimitReached()) return undefined;
+        exitMod ??= await import('./conditional/exit-intent');
+        return exitFn();
+    };
     if (!opts?.bypassRisk) {
-        const blocked = checkOrderAllowed(quantity, odd ? opts?.orderLot : undefined);
+        const blocked = checkOrderAllowed(quantity, odd ? opts?.orderLot : undefined, await exitCheck());
         if (blocked) throw mutationNotStartedError(blocked);
     }
     if ((opts?.source ?? 'manual') === 'manual') {
@@ -326,7 +351,10 @@ export async function placeQuickOrder(
     }
     if (opts?.isAccountCurrent && !opts.isAccountCurrent()) throw mutationNotStartedError('確認期間帳戶已變更，請重新確認');
     if (capturedAccount && !getAccountState().accounts.some(a => canTrade(a) && a.account_type === capturedAccount.account_type && a.broker_id === capturedAccount.broker_id && a.account_id === capturedAccount.account_id)) throw mutationNotStartedError('帳戶已不可用，請重新確認');
-    if (!opts?.bypassRisk) { const blocked = checkOrderAllowed(quantity, odd ? opts?.orderLot : undefined); if (blocked) throw mutationNotStartedError(blocked); }
+    if (!opts?.bypassRisk) { const blocked = checkOrderAllowed(quantity, odd ? opts?.orderLot : undefined, await exitCheck()); if (blocked) throw mutationNotStartedError(blocked); }
+    // #478 the close admitted at dispatch holds its quantity until the
+    // position view shows it (see holdManualExit)
+    let settleHold: ((orderId: string | null | undefined) => void) | null = null;
     const beforeDispatch = () => {
         if (!sameServerMode()) throw mutationNotStartedError(SERVER_MODE_CHANGED_MESSAGE);
         try {
@@ -335,13 +363,22 @@ export async function placeQuickOrder(
             // refused by the caller before sending: nothing was sent
             throw mutationNotStartedError(e instanceof Error ? e.message : String(e));
         }
+        if (!opts?.bypassRisk) {
+            // a repeated call replaces this order's hold, never adds a second
+            settleHold?.(null);
+            settleHold = null;
+            lastExit = null;
+            const blocked = checkOrderAllowed(quantity, odd ? opts?.orderLot : undefined, opts?.riskRole === 'entry' ? undefined : exitFn());
+            if (blocked) throw mutationNotStartedError(blocked);
+            if ((lastExit as ManualExitCheck | null)?.role === 'exit' && exitMod) settleHold = exitMod.holdManualExit(exitShape);
+        }
     };
     trackActivity(
         '下單',
         `${contract.code} ${credit ?? ''}${action === 'Buy' ? '買' : '賣'} ${quantity}${odd ? '股（零股）' : ''} @${price ?? '市價'}`,
     );
     const market = price === null;
-    return sendOrder(
+    const sent = sendOrder(
         contract,
         action,
         price,
@@ -360,6 +397,13 @@ export async function placeQuickOrder(
         beforeDispatch,
         { orderCond, daytradeShort, futuresPriceType },
     );
+    return sent.then((trade) => {
+        settleHold?.(trade?.order?.id ?? undefined);
+        return trade;
+    }, (e: unknown) => {
+        settleHold?.((e as { mutationNotStarted?: boolean } | null)?.mutationNotStarted ? null : undefined);
+        throw e;
+    });
 }
 
 async function sendOrder(
@@ -414,7 +458,16 @@ export async function placeStockExitByShares(
     action: Action,
     shares: number,
     account?: Account,
-    opts?: { isAccountCurrent?: () => boolean; beforeSend?: () => void },
+    opts?: {
+        isAccountCurrent?: () => boolean;
+        beforeSend?: () => void;
+        /**
+         * 語音播報的語意（例：'平倉'）。整張＋零股會拆成**兩筆委託**，
+         * 每一筆都要有自己的標記 —— 只標一次的話第二筆回報沒有語意
+         * （實測審查發現：平倉 1500 股只會念出零股那筆，還少了「平倉」）。
+         */
+        voiceLabel?: string;
+    },
 ): Promise<Trade[]> {
     const capturedAccount = account ?? getAccountState().selectedStock ?? undefined;
     const base = getApiBase();
@@ -430,6 +483,16 @@ export async function placeStockExitByShares(
     if (warrantProblem) throw mutationNotStartedError(`${warrantProblem}，尚未送出任何分單`);
     const limitPrice = action === 'Sell' ? contract.limit_down : contract.limit_up;
     if (odd && (!Number.isFinite(limitPrice) || !limitPrice || limitPrice <= 0)) throw mutationNotStartedError('零股需要有效漲跌停價，尚未送出任何分單');
+    // #478 under the daily-loss limit the whole share count must be closable
+    // before either leg goes out (never the 整股 leg alone)
+    const wholeExitBlocked = async (): Promise<string | null> => {
+        if (!dailyLossLimitReached()) return null;
+        const { manualExitCheck } = await import('./conditional/exit-intent');
+        return checkOrderAllowed(shares, 'IntradayOdd', () => manualExitCheck({ account: capturedAccount,
+            orderCode: contract.target_code || contract.code, action, quantity: shares, orderLot: 'IntradayOdd' }));
+    };
+    const before = await wholeExitBlocked();
+    if (before) throw mutationNotStartedError(`${before}；尚未送出任何分單`);
     // 拆單前先做一次合併的手動確認（整張市價＋零股限價兩腳只問一次，
     // 內層 placeQuickOrder 一律 source:'auto' 免得連問兩次）
     await confirmManualOrder(
@@ -450,17 +513,34 @@ export async function placeStockExitByShares(
     if (getApiBase() !== base) throw mutationNotStartedError('確認期間伺服器已切換');
     if (!serverMode()) throw mutationNotStartedError(SERVER_MODE_CHANGED_MESSAGE);
     if (opts?.isAccountCurrent && !opts.isAccountCurrent()) throw mutationNotStartedError('確認期間帳戶已變更，請重新確認');
+    const after = await wholeExitBlocked();
+    if (after) throw mutationNotStartedError(`${after}；尚未送出任何分單`);
     const out: Trade[] = [];
-    if (lots > 0) {
-        out.push(
-            await placeQuickOrder(contract, action, null, lots, {
-                source: 'auto',
-                account: capturedAccount,
-                isAccountCurrent: opts?.isAccountCurrent,
-                beforeSend: opts?.beforeSend,
-                serverMode,
-            }),
+    // 每一腳各自標記：兩筆委託、兩組回報，語意要跟著各自的單。
+    // 標記在該腳確認、風控都過了、真正送出前才登記（見 voiceIntentSend）。
+    const voiceLeg = () =>
+        voiceIntentSend(
+            opts?.voiceLabel
+                ? { code: contract.code, label: opts.voiceLabel, account: capturedAccount }
+                : null,
+            opts?.beforeSend,
         );
+    if (lots > 0) {
+        const voice = voiceLeg();
+        try {
+            out.push(
+                await placeQuickOrder(contract, action, null, lots, {
+                    source: 'auto',
+                    account: capturedAccount,
+                    isAccountCurrent: opts?.isAccountCurrent,
+                    beforeSend: voice.beforeSend,
+                    serverMode,
+                }),
+            );
+        } catch (e) {
+            voice.settle(e);
+            throw e;
+        }
     }
     if (odd > 0) {
         if (getApiBase() !== base) {
@@ -471,6 +551,7 @@ export async function placeStockExitByShares(
         if (!limitPrice) {
             throw new Error('零股需要漲跌停價作為限價，無法取得');
         }
+        const voice = voiceLeg();
         try {
             out.push(
                 await placeQuickOrder(contract, action, limitPrice, odd, {
@@ -478,11 +559,12 @@ export async function placeStockExitByShares(
                     source: 'auto',
                     account: capturedAccount,
                     isAccountCurrent: opts?.isAccountCurrent,
-                    beforeSend: opts?.beforeSend,
+                    beforeSend: voice.beforeSend,
                     serverMode,
                 }),
             );
         } catch (e) {
+            voice.settle(e);
             // 整張那一腳已送出：這筆不能報成「沒有送出」
             if (out.length > 0) {
                 const msg = e instanceof Error ? e.message : String(e);

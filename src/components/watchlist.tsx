@@ -272,11 +272,6 @@ const WatchRow = memo(function WatchRow({
             )}
             <span className={`${styles.code} ${styles.firstCol}`}>
                 {item.contract.code}
-                {us && (
-                    <span className={styles.usBadge} title='美股，以美元報價'>
-                        美股
-                    </span>
-                )}
                 {halt && (
                     <span className={styles.usHalt} title={usHaltLabel(halt)}>
                         停牌
@@ -1083,7 +1078,7 @@ export function Watchlist({
                 <input
                     ref={inputRef}
                     className={styles.addInput}
-                    placeholder='股票、期貨、指數或美股（如 台積電期、AAPL）'
+                    placeholder='股票、期貨、指數或美股（如 台積電期、AAPL、蘋果）'
                     role='combobox'
                     aria-autocomplete='list'
                     aria-expanded={suggestions.length > 0}

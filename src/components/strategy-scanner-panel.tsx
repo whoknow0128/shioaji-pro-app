@@ -3,6 +3,8 @@ import { useScanTargets, useScannerHistory, clearScannerHistory, addScanTarget, 
 import { normalizeOpeningTimeframe, type OpeningVolBaselineKind } from '../lib/opening-volume';
 import { Trash2, Play, Pause, Plus, Repeat, Bell } from 'lucide-react';
 import { notify } from '../lib/trade';
+import * as c from './controls.css';
+import * as s from './strategy-scanner-panel.css';
 
 const MA_CONDITIONS = new Set(['ma_cross_up', 'ma_cross_down', 'ma_above', 'ma_below']);
 const KD_CONDITIONS = new Set([
@@ -98,23 +100,25 @@ export function StrategyScannerPanel() {
     const needsThresholdInput = THRESHOLD_CONDITIONS.has(conditionType);
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '8px', overflowY: 'auto' }}>
-            <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 'bold' }}>新增策略監控</h3>
+        <div className={s.root}>
+            <h3 className={s.heading}>新增策略監控</h3>
             
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <input 
-                    placeholder="股票代號" 
-                    value={code} 
-                    onChange={e => setCode(e.target.value)} 
-                    style={{ width: '80px', padding: '4px' }}
+            <div className={s.rowMb}>
+                <input
+                    aria-label="股票代號"
+                    placeholder="股票代號"
+                    value={code}
+                    onChange={e => setCode(e.target.value)}
+                    className={`${c.input({ size: 'sm' })} ${s.inputSm}`}
                 />
             </div>
 
             {/* 條件設計區 */}
-            <div style={{ padding: '8px', border: '1px dashed #ccc', marginBottom: '8px', borderRadius: '4px' }}>
-                <div style={{ marginBottom: '8px', fontWeight: 'bold', fontSize: '13px' }}>1. 設計條件 (可疊加)</div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className={s.dashedCard}>
+                <div className={s.sectionTitle}>1. 設計條件 (可疊加)</div>
+                <div className={s.row}>
                     <select
+                        aria-label="條件類型"
                         value={conditionType}
                         onChange={e => {
                             const next = e.target.value;
@@ -129,7 +133,7 @@ export function StrategyScannerPanel() {
                                 }
                             }
                         }}
-                        style={{ padding: '4px' }}
+                        className={`${c.select} ${s.selectAuto}`}
                     >
                         <optgroup label="瞬間觸發 (Trigger)">
                             <option value="above">突破 (大於價位)</option>
@@ -161,21 +165,20 @@ export function StrategyScannerPanel() {
                     </select>
                     
                     {needsThresholdInput && (
-                        <input 
-                            type="number" 
-                            min={isRsi ? 0 : undefined}
-                            max={isRsi ? 100 : undefined}
-                            placeholder={conditionType.startsWith('kd_') || isRsi ? "觸發值" : "觸發價"} 
-                            value={threshold} 
-                            onChange={e => setThreshold(e.target.value)} 
-                            style={{ width: '80px', padding: '4px' }}
+                        <input
+                            inputMode="decimal"
+                            aria-label={conditionType.startsWith('kd_') || isRsi ? "觸發值" : "觸發價"}
+                            placeholder={conditionType.startsWith('kd_') || isRsi ? "觸發值" : "觸發價"}
+                            value={threshold}
+                            onChange={e => setThreshold(e.target.value)}
+                            className={`${c.input({ size: 'sm', numeric: true })} ${s.inputSm}`}
                         />
                     )}
                     
                     {isIndicator && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <label className={s.inlineGroup}>
                             <span>週期:</span>
-                            <select value={timeframe} onChange={e => setTimeframe(e.target.value)} style={{ padding: '4px' }}>
+                            <select value={timeframe} onChange={e => setTimeframe(e.target.value)} className={`${c.select} ${s.selectAuto}`}>
                                 <option value="1">1分</option>
                                 <option value="5">5分</option>
                                 <option value="15">15分</option>
@@ -184,44 +187,42 @@ export function StrategyScannerPanel() {
                                 <option value="1440">日線</option>
                                 <option value="10080">周線</option>
                             </select>
-                        </div>
+                        </label>
                     )}
 
                     {isOpeningVol && (
                         <>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <label className={s.inlineGroup}>
                                 <span>週期:</span>
-                                <select value={timeframe} onChange={e => setTimeframe(e.target.value)} style={{ padding: '4px' }}>
+                                <select value={timeframe} onChange={e => setTimeframe(e.target.value)} className={`${c.select} ${s.selectAuto}`}>
                                     <option value="15">15分 (09:15收K)</option>
                                     <option value="30">30分 (09:30收K)</option>
                                     <option value="60">60分 (10:00收K)</option>
                                     <option value="1440">日收盤 (13:05檢查)</option>
                                 </select>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            </label>
+                            <label className={s.inlineGroup}>
                                 <span>比較天數:</span>
                                 <input
-                                    type="number"
-                                    min="1"
-                                    max="60"
+                                    inputMode="numeric"
                                     value={lookbackDays}
                                     onChange={e => setLookbackDays(e.target.value)}
-                                    style={{ width: '55px', padding: '4px' }}
+                                    className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                                 />
                                 <span>日</span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            </label>
+                            <div className={s.inlineGroup}>
                                 <span>顯著倍數:</span>
                                 <input
-                                    type="number"
-                                    min="0.1"
-                                    step="0.1"
+                                    inputMode="decimal"
+                                    aria-label="顯著倍數"
                                     value={volMultiplier}
                                     onChange={e => setVolMultiplier(e.target.value)}
-                                    style={{ width: '55px', padding: '4px' }}
+                                    className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                                 />
                                 <span>x</span>
                                 <select
+                                    aria-label="量能基準"
                                     value={volBaseline}
                                     onChange={e => {
                                         const next = e.target.value as OpeningVolBaselineKind;
@@ -229,7 +230,7 @@ export function StrategyScannerPanel() {
                                         if (next === 'p90' && volMultiplier === '2') setVolMultiplier('1.6');
                                         if (next === 'p50' && volMultiplier === '1.6') setVolMultiplier('2');
                                     }}
-                                    style={{ padding: '4px' }}
+                                    className={`${c.select} ${s.selectAuto}`}
                                 >
                                     <option value="p90">P90高標 (近10%高量)</option>
                                     <option value="p50">P50中位數</option>
@@ -239,56 +240,60 @@ export function StrategyScannerPanel() {
                     )}
 
                     {(conditionType.startsWith('ma_')) && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <label className={s.inlineGroup}>
                             <span>MA天數:</span>
-                            <input 
-                                type="number" 
-                                value={maPeriod} 
-                                onChange={e => setMaPeriod(e.target.value)} 
-                                style={{ width: '60px', padding: '4px' }}
+                            <input
+                                inputMode="numeric"
+                                value={maPeriod}
+                                onChange={e => setMaPeriod(e.target.value)}
+                                className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                             />
-                        </div>
+                        </label>
                     )}
                     
                     {(conditionType.startsWith('kd_')) && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <label className={s.inlineGroup}>
                             <span>KD天數:</span>
-                            <input 
-                                type="number" 
-                                value={kdPeriod} 
-                                onChange={e => setKdPeriod(e.target.value)} 
-                                style={{ width: '60px', padding: '4px' }}
+                            <input
+                                inputMode="numeric"
+                                value={kdPeriod}
+                                onChange={e => setKdPeriod(e.target.value)}
+                                className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                             />
-                        </div>
+                        </label>
                     )}
 
                     {isRsi && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <label className={s.inlineGroup}>
                             <span>RSI天數:</span>
                             <input
-                                type="number"
-                                min="2"
-                                max="100"
+                                inputMode="numeric"
                                 value={rsiPeriod}
                                 onChange={e => setRsiPeriod(e.target.value)}
-                                style={{ width: '60px', padding: '4px' }}
+                                className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                             />
-                        </div>
+                        </label>
                     )}
 
-                    <button onClick={handleAddCondition} style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
-                        <Plus size={16} /> 加入條件
+                    <button type="button" onClick={handleAddCondition} className={c.button({ tone: 'neutral', size: 'sm' })}>
+                        <Plus className={c.icon.sm} aria-hidden /> 加入條件
                     </button>
                 </div>
 
                 {stagedConditions.length > 0 && (
-                    <div style={{ marginTop: '8px', padding: '8px', background: '#f5f5f5', borderRadius: '4px' }}>
+                    <div className={s.stagedBox}>
                         <strong>已加入的條件 (全部滿足才觸發):</strong>
-                        <ul style={{ margin: '4px 0 0 0', paddingLeft: '20px' }}>
-                            {stagedConditions.map(c => (
-                                <li key={c.id}>
-                                    {formatSingleCondition(c)}
-                                    <button onClick={() => setStagedConditions(stagedConditions.filter(x => x.id !== c.id))} style={{ marginLeft: '8px', color: 'red', cursor: 'pointer', border: 'none', background: 'none' }}>移除</button>
+                        <ul className={s.stagedList}>
+                            {stagedConditions.map(cond => (
+                                <li key={cond.id} className={s.stagedItem}>
+                                    <span>{formatSingleCondition(cond)}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setStagedConditions(stagedConditions.filter(x => x.id !== cond.id))}
+                                        className={`${c.button({ tone: 'ghost', size: 'sm' })} ${s.removeBtn}`}
+                                    >
+                                        移除
+                                    </button>
                                 </li>
                             ))}
                         </ul>
@@ -298,63 +303,65 @@ export function StrategyScannerPanel() {
 
             {/* 策略動作區 */}
             {stagedConditions.length > 0 && (
-                <div style={{ padding: '8px', border: '1px solid #ccc', marginBottom: '16px', borderRadius: '4px' }}>
-                    <div style={{ marginBottom: '8px', fontWeight: 'bold', fontSize: '13px' }}>2. 觸發動作</div>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <select value={action} onChange={e => setAction(e.target.value as any)} style={{ padding: '4px' }}>
+                <div className={s.actionCard}>
+                    <div className={s.sectionTitle}>2. 觸發動作</div>
+                    <div className={s.row}>
+                        <select aria-label="觸發動作" value={action} onChange={e => setAction(e.target.value as any)} className={`${c.select} ${s.selectAuto}`}>
                             <option value="alert">僅提醒</option>
                             <option value="trade">自動下單(買進)</option>
                         </select>
                         
                         {action === 'trade' && (
-                            <input 
-                                type="number" 
-                                placeholder="數量" 
-                                value={quantity} 
-                                onChange={e => setQuantity(e.target.value)} 
-                                style={{ width: '60px', padding: '4px' }}
+                            <input
+                                inputMode="numeric"
+                                aria-label="委託數量"
+                                placeholder="數量"
+                                value={quantity}
+                                onChange={e => setQuantity(e.target.value)}
+                                className={`${c.input({ size: 'sm', numeric: true })} ${s.inputXs}`}
                             />
                         )}
 
-                        <select value={session} onChange={e => setSession(e.target.value as any)} style={{ padding: '4px' }}>
+                        <select aria-label="監控盤別" value={session} onChange={e => setSession(e.target.value as any)} className={`${c.select} ${s.selectAuto}`}>
                             <option value="all">全盤</option>
                             <option value="day">僅日盤</option>
                             <option value="night">僅夜盤</option>
                         </select>
 
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px' }}>
-                            <input type="checkbox" checked={repeat} onChange={e => setRepeat(e.target.checked)} />
+                        <label className={s.checkLabel}>
+                            <input type="checkbox" className={c.checkbox} checked={repeat} onChange={e => setRepeat(e.target.checked)} />
                             允許重複觸發
                         </label>
                         
-                        <button onClick={handleCreateStrategy} style={{ padding: '4px 8px', cursor: 'pointer', background: '#4CAF50', color: 'white', border: 'none', borderRadius: '4px' }}>
+                        <button type="button" onClick={handleCreateStrategy} className={c.button({ tone: 'primary', size: 'sm' })}>
                             建立策略
                         </button>
                     </div>
                 </div>
             )}
 
-            <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 'bold' }}>監控清單</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {targets.length === 0 && <div style={{ opacity: 0.5 }}>目前沒有監控目標</div>}
+            <h3 className={s.heading}>監控清單</h3>
+            <div className={s.listStack}>
+                {targets.length === 0 && <div className={s.emptyText}>目前沒有監控目標</div>}
                 {targets.map(t => (
-                    <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px', border: '1px solid #ccc', borderRadius: '4px' }}>
-                        <div>
+                    <div key={t.id} className={s.targetCard}>
+                        <div className={s.targetSummary}>
                             <strong>
                                 {t.session === 'day' ? '(僅日盤) ' : t.session === 'night' ? '(僅夜盤) ' : ''}
                                 {t.code}
-                            </strong> 
-                            {t.id.startsWith('file-') && <span style={{ fontSize: '11px', background: '#e0e0e0', padding: '2px 4px', borderRadius: '4px', margin: '0 4px' }}>檔案配置</span>}
-                            - {formatTargetConditions(t)}
-                            <span style={{ marginLeft: '8px', fontSize: '12px', color: t.action === 'trade' ? '#d9534f' : '#5bc0de' }}>
+                            </strong>
+                            {t.id.startsWith('file-') && <span className={c.tag({ tone: 'neutral' })}>檔案配置</span>}
+                            <span>- {formatTargetConditions(t)}</span>
+                            <span className={s.metaTag[t.action === 'trade' ? 'trade' : 'alert']}>
                                 [{t.action === 'trade' ? `自動買進 ${t.quantity} 張` : '提醒'}{t.repeat ? ' / 重複' : ' / 單次'}]
                             </span>
-                            <span style={{ marginLeft: '8px', fontSize: '12px', color: t.status === 'monitoring' ? '#5cb85c' : t.status === 'error' ? '#d9534f' : '#f0ad4e' }}>
+                            <span className={s.metaTag[t.status === 'monitoring' ? 'monitoring' : t.status === 'error' ? 'error' : 'triggered']}>
                                 ({t.status === 'monitoring' ? '監控中' : t.status === 'error' ? '失敗' : '已觸發'})
                             </span>
                         </div>
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                            <button 
+                        <div className={s.targetActions}>
+                            <button
+                                type="button"
                                 onClick={() => {
                                     notify({
                                         kind: 'ok',
@@ -363,53 +370,67 @@ export function StrategyScannerPanel() {
                                         channel: 'strategy-scanner',
                                     });
                                 }}
+                                aria-label="發送測試推播"
                                 title="發送測試推播"
-                                style={{ cursor: 'pointer', color: '#f0ad4e', background: 'none', border: 'none', padding: 0 }}
+                                className={`${c.iconButton({ size: 'sm' })} ${s.iconColor.warning}`}
                             >
-                                <Bell size={16} />
-                            </button>
-                            <button 
-                                onClick={() => updateScanTarget(t.id, { repeat: !t.repeat })} 
-                                title={t.repeat ? '切換為單次觸發' : '切換為重複觸發'}
-                                style={{ cursor: 'pointer', color: t.repeat ? '#4CAF50' : '#ccc', background: 'none', border: 'none', padding: 0 }}
-                            >
-                                <Repeat size={16} />
-                            </button>
-                            <button onClick={() => toggleScanTargetActive(t.id, !t.active)} style={{ cursor: 'pointer' }}>
-                                {t.active ? <Pause size={16} /> : <Play size={16} />}
+                                <Bell className={c.icon.sm} aria-hidden />
                             </button>
                             <button
-                                onClick={() => removeScanTarget(t.id)}
-                                title="刪除策略"
-                                style={{ cursor: 'pointer', color: '#d9534f', background: 'none', border: 'none', padding: 0 }}
+                                type="button"
+                                onClick={() => updateScanTarget(t.id, { repeat: !t.repeat })}
+                                aria-label={t.repeat ? '切換為單次觸發' : '切換為重複觸發'}
+                                aria-pressed={t.repeat}
+                                title={t.repeat ? '切換為單次觸發' : '切換為重複觸發'}
+                                className={`${c.iconButton({ size: 'sm' })} ${s.iconColor[t.repeat ? 'active' : 'muted']}`}
                             >
-                                <Trash2 size={16} />
+                                <Repeat className={c.icon.sm} aria-hidden />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => toggleScanTargetActive(t.id, !t.active)}
+                                aria-label={t.active ? '暫停監控' : '啟用監控'}
+                                aria-pressed={t.active}
+                                title={t.active ? '暫停監控' : '啟用監控'}
+                                className={c.iconButton({ size: 'sm' })}
+                            >
+                                {t.active ? <Pause className={c.icon.sm} aria-hidden /> : <Play className={c.icon.sm} aria-hidden />}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => removeScanTarget(t.id)}
+                                aria-label="刪除策略"
+                                title="刪除策略"
+                                className={`${c.iconButton({ size: 'sm' })} ${s.iconColor.danger}`}
+                            >
+                                <Trash2 className={c.icon.sm} aria-hidden />
                             </button>
                         </div>
                     </div>
                 ))}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '16px 0 8px 0' }}>
-                <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold' }}>最近觸發紀錄</h3>
+            <div className={s.historyHeader}>
+                <h3 className={s.historyHeading}>最近觸發紀錄</h3>
                 {history.length > 0 && (
                     <button
+                        type="button"
                         onClick={clearScannerHistory}
-                        style={{ fontSize: '12px', cursor: 'pointer', padding: '2px 6px' }}
+                        className={c.button({ tone: 'neutral', size: 'sm' })}
                     >
                         清除紀錄
                     </button>
                 )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {history.length === 0 && <div style={{ opacity: 0.5, fontSize: '12px' }}>尚無策略觸發紀錄</div>}
+            <div className={s.historyList}>
+                {history.length === 0 && <div className={s.emptyText}>尚無策略觸發紀錄</div>}
                 {history.map(item => (
-                    <div key={item.id} style={{ padding: '6px 8px', border: '1px solid #4444', borderRadius: '4px', fontSize: '12px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                    <div key={item.id} className={s.historyCard}>
+                        <div className={s.historyMeta}>
                             <strong>{item.code} ({item.price})</strong>
-                            <span style={{ opacity: 0.7 }}>{new Date(item.ts).toLocaleString('zh-TW', { hour12: false })}</span>
+                            <span className={s.historyTime}>{new Date(item.ts).toLocaleString('zh-TW', { hour12: false })}</span>
                         </div>
-                        <div style={{ whiteSpace: 'pre-line', opacity: 0.9 }}>{item.summary}</div>
+                        <div className={s.historySummary}>{item.summary}</div>
                     </div>
                 ))}
             </div>

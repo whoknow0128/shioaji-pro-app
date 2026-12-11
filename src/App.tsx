@@ -14,7 +14,8 @@ import { useWorkspaceGrid } from './hooks/use-workspace-grid';
 import * as styles from './App.css';
 import { BottomDock } from './components/bottom-dock';
 import { AsyncStatus, type AsyncPhase } from './components/async-status';
-import { CandleChart } from './components/candle-chart';
+import { BroadcastPanel } from './components/broadcast-panel';
+import { LiveCandleChart } from './components/live-candle-chart';
 import { ChainMap } from './components/chain-map';
 import { PortfolioSectorPanel } from './components/portfolio-sector-panel';
 import { ChipsCard } from './components/chips-card';
@@ -93,6 +94,7 @@ import {
     broadcastSelectCode,
     onBroadcastSelectCode,
 } from './lib/option-pick';
+import { flashFocusFromUrl, onDepthFlashRequest, openDepthFlash, pickDepthPrice, useFlashFocus } from './lib/flash-focus';
 import { reportDailyPnl } from './lib/risk';
 import {
     fetchSnapshots,
@@ -252,6 +254,7 @@ function BlockBody({
     flashTargetRef,
     groupPending,
     onSessionConfigChange,
+    onBroadcastCodesChange,
     refreshTrading,
     workspaceGen,
 }: {
@@ -284,6 +287,7 @@ function BlockBody({
     onFlashCreditChange: (id: string, credit: FlashCredit) => void;
     onFlashOrderChange: (id: string, order: FlashOrderOpts) => void;
     onSessionConfigChange: (id: string, patch: SessionConfigPatch) => void;
+    onBroadcastCodesChange: (id: string, codes: string[]) => void;
     refreshTrading: () => void;
     /** bumps whenever a whole workspace is applied (layout / preset / reset / agent) */
     workspaceGen: number;
@@ -326,10 +330,9 @@ function BlockBody({
                         fields={block.quoteBoard}
                         onFieldsChange={(quoteBoard) => onSessionConfigChange(block.id, { quoteBoard })}
                     />
-                    <CandleChart
+                    <LiveCandleChart
                         panelId={block.id}
                         contract={contract}
-                        trades={dockProps.trades}
                         onOrdersChanged={dockProps.onTradesChanged}
                         sessionMode={block.chartSession}
                         onSessionModeChange={(chartSession) =>
@@ -350,6 +353,10 @@ function BlockBody({
                         showHighLow={block.chartHighLow !== false}
                         onShowHighLowChange={(show) =>
                             onSessionConfigChange(block.id, { chartHighLow: show ? undefined : false })
+                        }
+                        fills={block.chartFills === 'off' ? 'off' : block.chartFills === false ? 'hidden' : 'on'}
+                        onFillsChange={(state) =>
+                            onSessionConfigChange(block.id, { chartFills: state === 'on' ? undefined : state === 'off' ? 'off' : false })
                         }
                     />
                 </>
@@ -382,7 +389,7 @@ function BlockBody({
             );
         case 'depth':
             return contract ? (
-                <DepthLadder contract={contract} code={contract.code} snapshot={snapshot} />
+                <DepthLadder contract={contract} code={contract.code} snapshot={snapshot} onPickPrice={depthFlash(contract)} />
             ) : (
                 <BlockPlaceholder phase={missingContractPhase} />
             );
@@ -509,6 +516,15 @@ function BlockBody({
             );
         case 'notices':
             return <NoticeCenter />;
+        case 'broadcast':
+            return (
+                <BroadcastPanel
+                    codes={block.broadcastCodes ?? []}
+                    onCodesChange={(codes) =>
+                        onBroadcastCodesChange(block.id, codes)
+                    }
+                />
+            );
         case 'debug':
             return <DebugPanel />;
         case 'grid':
@@ -667,6 +683,12 @@ function comboBlockMessage(type: BlockType): string | null {
     return null;
 }
 
+// 設定「點價開閃電下單」開啟時，五檔點價也開這檔的閃電下單視窗（lib/flash-focus.ts 的 pickDepthPrice）；
+// 預設關閉，只帶價（同原本）。組合商品不能用閃電下單，只帶價
+function depthFlash(contract: ContractInfo): ((price: number) => void) | undefined {
+    return contract.combo ? undefined : (price) => pickDepthPrice(contract.code, price);
+}
+
 interface BlockViewProps {
     block: Block;
     selected: ContractInfo | null;
@@ -702,6 +724,7 @@ interface BlockViewProps {
     onFlashOrderChange: (id: string, order: FlashOrderOpts) => void;
     onFlashLinkChange: (id: string, link: FlashLink) => void;
     onSessionConfigChange: (id: string, patch: SessionConfigPatch) => void;
+    onBroadcastCodesChange: (id: string, codes: string[]) => void;
     refreshTrading: () => void;
     /** bumps whenever a whole workspace is applied (layout / preset / reset / agent) */
     workspaceGen: number;
@@ -789,6 +812,8 @@ function BlockView(props: BlockViewProps) {
 
 // 閃電下單 popout 的視窗 id（issue #139）— 帳戶選擇依此存在本機，URL 不帶帳號
 const POPOUT_WINDOW_ID = popoutQuery.get('win') || null;
+// 五檔點價新開的閃電視窗：網址帶點的價（price），價格梯對準它
+const POPOUT_FOCUS = flashFocusFromUrl(POPOUT_CODE, popoutQuery.get('price'));
 
 function PopoutView({
     type,
@@ -822,6 +847,8 @@ function PopoutView({
     // 信用條件也依視窗 id 存（開啟端預先寫入面板的條件），重新整理後保留
     const [flashCredit, setFlashCredit] = useState(() => loadPopoutFlashCredit(POPOUT_WINDOW_ID));
     const [flashOrder, setFlashOrder] = useState(() => loadPopoutFlashOrder(POPOUT_WINDOW_ID));
+    // 五檔點價：已開的視窗由 flash-focus 通知移價，新開的用網址的價
+    const flashFocus = useFlashFocus(type === 'flash' ? POPOUT_WINDOW_ID : null) ?? POPOUT_FOCUS;
     // K 線的全盤／僅日盤放在這裡，報價欄的開高低才能跟著切（只在這個視窗內，不寫回面板）
     const [chartSession, setChartSession] = useState(popoutChartSession);
     const [holdingForm, setHoldingForm] = useState(popoutSession.holdingForm);
@@ -884,9 +911,8 @@ function PopoutView({
                 body = (
                     <>
                         <QuoteBoard contract={contract} sessionMode={chartSession} fields={popoutSession.quoteBoard} />
-                        <CandleChart
+                        <LiveCandleChart
                             contract={contract}
-                            trades={tradesState.data ?? []}
                             onOrdersChanged={tradesState.refresh}
                             sessionMode={chartSession}
                             onSessionModeChange={setChartSession}
@@ -904,7 +930,7 @@ function PopoutView({
                 );
                 break;
             case 'depth':
-                body = <DepthLadder contract={contract} code={contract.code} />;
+                body = <DepthLadder contract={contract} code={contract.code} onPickPrice={depthFlash(contract)} />;
                 break;
             case 'ticket':
                 body = (
@@ -921,6 +947,8 @@ function PopoutView({
                 body = (
                     <LiveFlashOrder
                         contract={contract}
+                        focusedPrice={flashFocus}
+                        focusWin={POPOUT_WINDOW_ID}
                         trades={tradesState.data ?? []}
                         positions={popoutPositionsState.data ?? []}
                         onOrdersChanged={() => {
@@ -1184,6 +1212,13 @@ function MainApp() {
             }),
         [],
     );
+    // 原生版彈出的五檔點價：由主視窗開（或重用）閃電下單視窗（lib/flash-focus.ts）
+    useEffect(() => {
+        if (!isTauri) return;
+        return onDepthFlashRequest((code, price) => {
+            void openDepthFlash(code, price);
+        });
+    }, []);
 
     // 庫存/排行榜/指令面板等非自選清單來源選中的商品沒有清單快照 —
     // 收盤後（或訂閱後第一筆 tick 抵達前）報價板會整排「—」。補抓一次
@@ -1424,6 +1459,18 @@ function MainApp() {
         cached: getCachedContract,
         store: (id, pin) => storePinRef.current(id, pin),
     }));
+
+    const setBlockBroadcastCodes = useCallback(
+        (id: string, codes: string[]) => {
+            updateWorkspace({
+                ...workspace,
+                blocks: workspace.blocks.map((block) =>
+                    block.id === id ? { ...block, broadcastCodes: codes } : block,
+                ),
+            });
+        },
+        [workspace, updateWorkspace],
+    );
 
     const setBlockWallConfig = useCallback(
         (id: string, wallList: string, wallCols: number, wallRows: number) => {
@@ -1855,6 +1902,7 @@ function MainApp() {
                                     onFlashOrderChange={setBlockFlashOrder}
                                     onFlashLinkChange={setBlockFlashLink}
                                     onSessionConfigChange={setBlockSessionConfig}
+                                    onBroadcastCodesChange={setBlockBroadcastCodes}
                                     refreshTrading={refreshTrading}
                                     workspaceGen={workspaceGen}
                                 />
