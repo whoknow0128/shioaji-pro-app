@@ -48,7 +48,7 @@ import { bandColors } from '../lib/price-band';
 import { boxColors } from '../lib/price-box';
 import * as styles from './indicator-dialog.css';
 import * as fillStyles from './chart-fill-details.css';
-import { button } from './controls.css';
+import { button, checkbox } from './controls.css';
 
 const WIDTHS: (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
 
@@ -580,7 +580,7 @@ function LevelStyleRow({
                 <label className={styles.styleHead}>
                     <input
                         type='checkbox'
-                        className={styles.checkbox}
+                        className={checkbox}
                         checked={visible}
                         onChange={(e) =>
                             onChange({ visible: e.target.checked })
@@ -590,12 +590,10 @@ function LevelStyleRow({
                 </label>
                 <div className={styles.styleRowBtns}>
                     <input
-                        type='number'
+                        type='text'
+                        inputMode='decimal'
                         className={styles.levelInput}
                         aria-label={`${ld.label}數值`}
-                        min={ld.min}
-                        max={ld.max}
-                        step={ld.step ?? 1}
                         value={draft}
                         onChange={(e) => {
                             const raw = e.target.value;
