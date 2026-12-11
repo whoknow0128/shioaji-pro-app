@@ -359,4 +359,52 @@ describe('sub-pane reference level helpers', () => {
             },
         ]);
     });
+
+    it('maps each LevelLineStyle option to the corresponding lightweight-charts LineStyle', () => {
+        const lines: Record<string, unknown>[] = [];
+        const fakeSeries = {
+            createPriceLine: (o: Record<string, unknown>) => lines.push(o),
+        };
+        createPaneLevelLines(
+            fakeSeries as never,
+            [
+                { value: 20, lineStyle: 'solid' },
+                { value: 30, lineStyle: 'dotted' },
+                { value: 50, lineStyle: 'dashed' },
+                { value: 70, lineStyle: 'largeDashed' },
+                { value: 80, lineStyle: 'sparseDotted' },
+            ],
+            { text: '#7e8798', labelBg: '#10131a' },
+            'rgba(126, 135, 152, 0.55)',
+        );
+        expect(lines.map((l) => [l.price, l.lineStyle])).toEqual([
+            [20, 0],
+            [30, 1],
+            [50, 2],
+            [70, 3],
+            [80, 4],
+        ]);
+    });
+
+    it('applies per-level color, opacity, and lineWidth overrides', () => {
+        const lines: Record<string, unknown>[] = [];
+        const fakeSeries = {
+            createPriceLine: (o: Record<string, unknown>) => lines.push(o),
+        };
+        createPaneLevelLines(
+            fakeSeries as never,
+            [
+                { value: 30, lineStyle: 'dashed', color: '#1fd286', opacity: 100, width: 2 },
+                { value: 70, lineStyle: 'solid', color: '#ff4d6a', opacity: 50, width: 3 },
+                { value: 50, lineStyle: 'dotted', opacity: 80 },
+            ],
+            { text: '#7e8798', labelBg: '#10131a' },
+            'rgba(126, 135, 152, 0.55)',
+        );
+        expect(lines.map((l) => ({ price: l.price, color: l.color, lineWidth: l.lineWidth }))).toEqual([
+            { price: 30, color: '#1fd286', lineWidth: 2 },
+            { price: 70, color: 'rgba(255, 77, 106, 0.50)', lineWidth: 3 },
+            { price: 50, color: 'rgba(126, 135, 152, 0.80)', lineWidth: 1 },
+        ]);
+    });
 });

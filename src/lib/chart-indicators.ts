@@ -22,6 +22,7 @@ import {
     instanceLabel,
     loadInstances,
     outputStyle,
+    resolvePaneLevels,
 } from './indicator-defs';
 import type { IndicatorPoint } from './indicators';
 import {
@@ -79,6 +80,11 @@ export function renderIndicatorSeries(
             continue; // 壞參數/壞自訂碼不能拖垮圖表
         }
         const pane = def.category === 'pane' ? paneIdx++ : 0;
+        const visibleLevels =
+            pane > 0
+                ? resolvePaneLevels(inst, def).filter((l) => l.visible)
+                : [];
+        const levelValues = visibleLevels.map((l) => l.value);
         let firstSeries: ISeriesApi<'Line' | 'Histogram' | 'Area'> | null =
             null;
         const priceFormatOpt =
@@ -103,7 +109,7 @@ export function renderIndicatorSeries(
             if (o.kind === 'band' || o.kind === 'boxes') continue;
             const levelAutoscale =
                 pane > 0 && !firstSeries
-                    ? levelAutoscaleOption(def.levels)
+                    ? levelAutoscaleOption(levelValues)
                     : {};
             let s: ISeriesApi<'Line' | 'Histogram' | 'Area'>;
             if (st.plot === 'histogram') {
@@ -161,10 +167,10 @@ export function renderIndicatorSeries(
                 color: outputStyle(inst, def, def.outputs[0]!.key).color,
                 pane,
             });
-            if (pane > 0 && def.levels) {
+            if (pane > 0 && visibleLevels.length > 0) {
                 createPaneLevelLines(
                     firstSeries,
-                    def.levels,
+                    visibleLevels,
                     colors,
                     colorWithOpacity(colors.text, 55),
                 );

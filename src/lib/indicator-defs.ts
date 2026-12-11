@@ -77,6 +77,56 @@ export interface IndicatorComputeContext {
     rawBars?: Candle[];
 }
 
+export type LevelLineStyle =
+    | 'solid'
+    | 'dashed'
+    | 'dotted'
+    | 'largeDashed'
+    | 'sparseDotted';
+
+export interface LevelDef {
+    key: string;
+    label: string;
+    def: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    lineStyle?: LevelLineStyle;
+    color?: string;
+    opacity?: number;
+    width?: 1 | 2 | 3 | 4;
+}
+
+export interface LevelStyle {
+    value?: number;
+    lineStyle?: LevelLineStyle;
+    visible?: boolean;
+    color?: string;
+    opacity?: number; // 0–100
+    width?: 1 | 2 | 3 | 4;
+}
+
+export interface ResolvedLevelLine {
+    key: string;
+    label: string;
+    value: number;
+    lineStyle: LevelLineStyle;
+    visible: boolean;
+    color?: string;
+    opacity: number;
+    width: 1 | 2 | 3 | 4;
+}
+
+export const DEFAULT_LEVEL_OPACITY = 55;
+
+export const LEVEL_LINE_STYLES: { value: LevelLineStyle; label: string }[] = [
+    { value: 'solid', label: '實線' },
+    { value: 'dashed', label: '虛線' },
+    { value: 'dotted', label: '點線' },
+    { value: 'largeDashed', label: '長虛線' },
+    { value: 'sparseDotted', label: '疏點線' },
+];
+
 export interface IndicatorDef {
     type: string;
     label: string; // list label, e.g. "MA 移動平均"
@@ -88,6 +138,8 @@ export interface IndicatorDef {
     outputs: OutputDef[];
     // horizontal reference levels drawn in the sub-pane (e.g. RSI 30/70)
     levels?: number[];
+    // user-adjustable reference levels shown in settings (overrides `levels` when present)
+    levelDefs?: LevelDef[];
     compute: (
         bars: Candle[],
         p: Record<string, number>,
@@ -238,7 +290,7 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
             },
         ],
         outputs: [
-            { key: 'line', label: 'VWAP', kind: 'line', color: '#f5f7fa', width: 2 },
+            { key: 'line', label: 'VWAP', kind: 'line', color: '#cf7230', width: 2 },
         ],
         compute: (b, p, ctx) => ({
             line: vwap(b, {
@@ -675,13 +727,39 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
         params: [{ key: 'period', label: '週期', def: 14, min: 2, max: 100 }],
         outputs: [{ key: 'line', label: 'RSI', kind: 'line', color: '#b06fff' }],
         levels: [30, 70],
+        levelDefs: [
+            {
+                key: 'oversold',
+                label: '超賣線',
+                def: 30,
+                min: 0,
+                max: 100,
+                step: 1,
+                lineStyle: 'largeDashed',
+                color: '#6adcd8',
+                opacity: 100,
+                width: 2,
+            },
+            {
+                key: 'overbought',
+                label: '超買線',
+                def: 70,
+                min: 0,
+                max: 100,
+                step: 1,
+                lineStyle: 'largeDashed',
+                color: '#ec3c3c',
+                opacity: 100,
+                width: 2,
+            },
+        ],
         compute: (b, p) => ({ line: rsi(b, p.period!) }),
     },
     {
         type: 'kd',
         label: 'KD 隨機指標',
         short: 'KD',
-        desc: '台股慣用 (9,3,3)，K/D 交叉與 20/80 鈍化',
+        desc: '台股慣用 (9,3,3)，K/D 交叉與 15/80 鈍化',
         aliases: ['kd', 'stochastic', 'stoch', '隨機', '威廉KD'],
         category: 'pane',
         params: [
@@ -693,7 +771,33 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
             { key: 'k', label: 'K', kind: 'line', color: '#3d8bff' },
             { key: 'd', label: 'D', kind: 'line', color: '#e0a43c' },
         ],
-        levels: [20, 80],
+        levels: [15, 80],
+        levelDefs: [
+            {
+                key: 'overbought',
+                label: '超買線',
+                def: 80,
+                min: 0,
+                max: 100,
+                step: 1,
+                lineStyle: 'largeDashed',
+                color: '#ec3c3c',
+                opacity: 100,
+                width: 2,
+            },
+            {
+                key: 'oversold',
+                label: '超賣線',
+                def: 15,
+                min: 0,
+                max: 100,
+                step: 1,
+                lineStyle: 'largeDashed',
+                color: '#30cfc9',
+                opacity: 100,
+                width: 2,
+            },
+        ],
         compute: (b, p) => {
             const r = stoch(b, p.period!, p.k!, p.d!);
             return { k: r.k, d: r.d };
@@ -851,6 +955,8 @@ export interface IndicatorInstance {
     colors: Record<string, string>;
     // output key -> style overrides
     styles?: Record<string, OutputStyle>;
+    // level key -> horizontal reference line overrides
+    levelStyles?: Record<string, LevelStyle>;
     hidden?: boolean; // 眼睛暫時隱藏，不刪設定
     // 只在這些時框顯示（tf minutes）；undefined = 全部時框
     visibleTf?: number[];
@@ -881,6 +987,45 @@ export function outputStyle(
                   ? 'circles'
                   : 'line'),
     };
+}
+
+export function resolvePaneLevels(
+    inst: IndicatorInstance,
+    def: IndicatorDef,
+): ResolvedLevelLine[] {
+    if (def.levelDefs && def.levelDefs.length > 0) {
+        return def.levelDefs.map((ld) => {
+            const ov = inst.levelStyles?.[ld.key];
+            const rawVal = ov?.value;
+            const value =
+                typeof rawVal === 'number' && Number.isFinite(rawVal)
+                    ? Math.min(
+                          ld.max ?? Infinity,
+                          Math.max(ld.min ?? -Infinity, rawVal),
+                      )
+                    : ld.def;
+            const color = ov?.color ?? ld.color;
+            return {
+                key: ld.key,
+                label: ld.label,
+                value,
+                lineStyle: ov?.lineStyle ?? ld.lineStyle ?? 'dashed',
+                visible: ov?.visible ?? true,
+                ...(color ? { color } : {}),
+                opacity: ov?.opacity ?? ld.opacity ?? DEFAULT_LEVEL_OPACITY,
+                width: ov?.width ?? ld.width ?? 1,
+            };
+        });
+    }
+    return (def.levels ?? []).map((v, idx) => ({
+        key: `level_${idx}`,
+        label: `水平線 ${v}`,
+        value: v,
+        lineStyle: 'dashed' as const,
+        visible: true,
+        opacity: DEFAULT_LEVEL_OPACITY,
+        width: 1 as const,
+    }));
 }
 
 // 這個輸出畫在圖上的線型（樣式對話框的預覽用）：dashed 輸出、或
@@ -931,6 +1076,7 @@ export function newInstance(type: string): IndicatorInstance {
         params: { ...params, ...saved?.params },
         colors: {},
         ...(saved?.styles ? { styles: saved.styles } : {}),
+        ...(saved?.levelStyles ? { levelStyles: saved.levelStyles } : {}),
         ...(saved?.precision !== undefined
             ? { precision: saved.precision }
             : {}),
@@ -955,6 +1101,7 @@ export function duplicateInstance(inst: IndicatorInstance): IndicatorInstance {
 export interface TypeDefaults {
     params?: Record<string, number>;
     styles?: Record<string, OutputStyle>;
+    levelStyles?: Record<string, LevelStyle>;
     precision?: number;
     showLabels?: boolean;
     showValues?: boolean;
@@ -977,6 +1124,7 @@ export function saveTypeDefault(inst: IndicatorInstance) {
     all[inst.type] = {
         params: inst.params,
         ...(inst.styles ? { styles: inst.styles } : {}),
+        ...(inst.levelStyles ? { levelStyles: inst.levelStyles } : {}),
         ...(inst.precision !== undefined ? { precision: inst.precision } : {}),
         ...(inst.showLabels !== undefined
             ? { showLabels: inst.showLabels }

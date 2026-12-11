@@ -361,6 +361,8 @@ export const fieldInput = style({
     ':focus': { borderColor: vars.color.accent },
 });
 
+export const levelInput = style([fieldInput, { width: '4.2rem' }]);
+
 export const styleSection = style({
     display: 'flex',
     flexDirection: 'column',

@@ -21,7 +21,12 @@ import {
     type SeriesType,
     type Time,
 } from 'lightweight-charts';
-import type { PlotKind } from './indicator-defs';
+import {
+    colorWithOpacity,
+    DEFAULT_LEVEL_OPACITY,
+    type LevelLineStyle,
+    type PlotKind,
+} from './indicator-defs';
 import type { IndicatorPoint } from './indicators';
 
 export interface GappedLineOptions {
@@ -199,18 +204,62 @@ export function levelAutoscaleOption(levels?: readonly number[]): {
     };
 }
 
+export type PaneLevelInput =
+    | number
+    | {
+          value: number;
+          lineStyle?: LevelLineStyle;
+          color?: string;
+          opacity?: number;
+          width?: 1 | 2 | 3 | 4;
+      };
+
+export function toLightweightLineStyle(style?: LevelLineStyle): LineStyle {
+    switch (style) {
+        case 'solid':
+            return LineStyle.Solid;
+        case 'dotted':
+            return LineStyle.Dotted;
+        case 'largeDashed':
+            return LineStyle.LargeDashed;
+        case 'sparseDotted':
+            return LineStyle.SparseDotted;
+        case 'dashed':
+        default:
+            return LineStyle.Dashed;
+    }
+}
+
 export function createPaneLevelLines(
     series: ISeriesApi<'Line' | 'Histogram' | 'Area'>,
-    levels: readonly number[],
+    levels: readonly PaneLevelInput[],
     colors: { text: string; labelBg: string },
     lineColor: string,
 ): void {
     for (const lv of levels) {
+        if (typeof lv === 'number') {
+            series.createPriceLine({
+                price: lv,
+                color: lineColor,
+                lineWidth: 1,
+                lineStyle: LineStyle.Dashed,
+                axisLabelVisible: true,
+                axisLabelColor: colors.labelBg,
+                axisLabelTextColor: colors.text,
+                title: '',
+            });
+            continue;
+        }
+        const color = lv.color
+            ? colorWithOpacity(lv.color, lv.opacity ?? DEFAULT_LEVEL_OPACITY)
+            : lv.opacity !== undefined && lv.opacity !== DEFAULT_LEVEL_OPACITY
+              ? colorWithOpacity(colors.text, lv.opacity)
+              : lineColor;
         series.createPriceLine({
-            price: lv,
-            color: lineColor,
-            lineWidth: 1,
-            lineStyle: LineStyle.Dashed,
+            price: lv.value,
+            color,
+            lineWidth: lv.width ?? 1,
+            lineStyle: toLightweightLineStyle(lv.lineStyle),
             axisLabelVisible: true,
             axisLabelColor: colors.labelBg,
             axisLabelTextColor: colors.text,

@@ -81,6 +81,7 @@ import {
     loadInstances,
     newInstance,
     outputStyle,
+    resolvePaneLevels,
     saveFavorites,
     saveInstances,
     type IndicatorInstance,
@@ -1644,6 +1645,11 @@ export function CandleChart({
             }
             const pane = def.category === 'pane' ? paneIdx++ : 0;
             if (pane > 0) paneAssign.set(inst.id, pane);
+            const visibleLevels =
+                pane > 0
+                    ? resolvePaneLevels(inst, def).filter((l) => l.visible)
+                    : [];
+            const levelValues = visibleLevels.map((l) => l.value);
             let firstSeries: ISeriesApi<'Line' | 'Histogram'> | null = null;
             const metas: {
                 label: string;
@@ -2000,7 +2006,7 @@ export function CandleChart({
                 }
                 const levelAutoscale =
                     pane > 0 && !firstSeries
-                        ? levelAutoscaleOption(def.levels)
+                        ? levelAutoscaleOption(levelValues)
                         : {};
                 let s: ISeriesApi<'Line' | 'Histogram' | 'Area'>;
                 if (st.plot === 'histogram') {
@@ -2074,10 +2080,10 @@ export function CandleChart({
                 (inst.showValues ?? true) ? metas : [],
             );
             // reference levels（RSI 30/70、KD 20/80…）in the sub-pane
-            if (pane > 0 && firstSeries && def.levels) {
+            if (pane > 0 && firstSeries && visibleLevels.length > 0) {
                 createPaneLevelLines(
                     firstSeries,
-                    def.levels,
+                    visibleLevels,
                     colors,
                     colorWithOpacity(colors.text, 55),
                 );
