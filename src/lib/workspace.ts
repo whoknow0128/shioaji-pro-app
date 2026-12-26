@@ -187,7 +187,7 @@ export function panelPref<T extends string>(value: unknown, allowed: readonly T[
     return oneOf(value, allowed) ?? fallback;
 }
 
-// K 線圖週期（#444）：`<N>m`（1–240）或 `1D`。定義在 chart-interval.ts，這裡轉出給既有的引用
+// K 線圖週期（#444）：`<N>m`（1–240）或 `1D`、`1W`、`1M`。定義在 chart-interval.ts，這裡轉出給既有的引用
 export { CHART_INTERVALS, DEFAULT_CHART_INTERVAL, isChartInterval, type ChartInterval } from './chart-interval';
 
 export interface Workspace {

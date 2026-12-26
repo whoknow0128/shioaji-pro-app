@@ -553,7 +553,7 @@ describe('workspace spec JSON schema', () => {
         expect(specSchema.$defs.chartSettings.properties.interval.pattern).toBe(CHART_INTERVAL_PATTERN);
         // schema 的 pattern 與驗證器（isChartInterval）同一個值域（#444）
         const re = new RegExp(CHART_INTERVAL_PATTERN);
-        for (const v of ['1m', '3m', '45m', '99m', '100m', '199m', '230m', '240m', '1D', '0m', '241m', '250m', '05m', '1000m', '3M', '1d'])
+        for (const v of ['1m', '3m', '45m', '99m', '100m', '199m', '230m', '240m', '1D', '1W', '1M', '0m', '241m', '250m', '05m', '1000m', '3M', '1d', '1w'])
             expect(re.test(v), v).toBe(isChartInterval(v));
         expect(Object.keys(specSchema.$defs.chartSettings.properties)).toEqual(
             Object.keys(WORKSPACE_SPEC_SETTINGS.chart!),

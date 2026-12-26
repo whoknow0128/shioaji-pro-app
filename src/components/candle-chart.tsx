@@ -3524,7 +3524,7 @@ export function CandleChart({
                 />}
                 {loading && (
                     <div className={styles.emptyMsg}>
-                        <AsyncStatus phase='loading' text={`載入 ${tf.minutes >= 1440 ? '日' : `${tf.minutes} 分`} K 線…`} className={panel.mono} />
+                        <AsyncStatus phase='loading' text={`載入 ${tf.minutes >= 43200 ? '月' : tf.minutes >= 10080 ? '週' : tf.minutes >= 1440 ? '日' : `${tf.minutes} 分`} K 線…`} className={panel.mono} />
                     </div>
                 )}
                 {empty && !loading && (

@@ -34,8 +34,8 @@ import {
 } from './workspace';
 
 export const WORKSPACE_SPEC_VERSION = 1 as const;
-/** K 線週期的值域（JSON schema 同一條）：1–240 分或日 K */
-export const CHART_INTERVAL_PATTERN = '^(?:(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-3][0-9]|240)m|1D)$';
+/** K 線週期的值域（JSON schema 同一條）：1–240 分或日／週／月 K */
+export const CHART_INTERVAL_PATTERN = '^(?:(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-3][0-9]|240)m|1D|1W|1M)$';
 export const WORKSPACE_SPEC_SCHEMA_ID =
     'https://github.com/Sinotrade/shioaji-pro-app/schemas/workspace-spec-v1.schema.json';
 export const WORKSPACE_SPEC_COLUMNS = [GRID_LEGACY_COLS, GRID_COLS] as const;
@@ -52,7 +52,7 @@ const CONTRACT_CODE_PATTERN = /^[A-Za-z0-9._+-]{1,64}$/;
 interface SettingDef {
     /** 列舉的值；有 accepts 時是「建議值」，實際收 accepts 通過的值 */
     values: readonly (string | boolean)[];
-    /** 值不只列舉時的判斷（K 線週期：`<N>m`，N 為 1–240，或 `1D`，#444） */
+    /** 值不只列舉時的判斷（K 線週期：`<N>m`，N 為 1–240，或 `1D`／`1W`／`1M`，#444） */
     accepts?: (v: unknown) => boolean;
     /** accepts 的說明，放進錯誤訊息與 catalog */
     pattern?: string;

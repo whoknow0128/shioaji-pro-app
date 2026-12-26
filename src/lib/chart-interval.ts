@@ -1,6 +1,6 @@
 // src/lib/chart-interval.ts — K 線週期（#444）：週期 id、顯示名稱、載入天數，以及全域的「常用週期」偏好。
 //
-// 週期 id：`<N>m`（N 為 1–240 的整數，不補零）或 `1D`。面板存在 Block.chartInterval，
+// 週期 id：`<N>m`（N 為 1–240 的整數，不補零）或 `1D`、`1W`、`1M`。面板存在 Block.chartInterval，
 // 彈出視窗的 URL 參數 interval= 同值域。行動版用同一組 id 與 key（pm/drafts/pro-kline-interval-picker.md）。
 // 常用週期（sj-pro-chart-intervals）與工具列直接顯示幾個（sj-pro-chart-interval-chips）是全域偏好，所有 K 線圖共用。
 // N 分 K 的起算點（sj-pro-chart-bucket-anchor：clock 整點對齊／session 從開盤起算，#421）也是全域偏好；
@@ -9,11 +9,11 @@
 import { useSyncExternalStore } from 'react';
 import type { ChartBucketAnchor } from './chart-bucket-anchor';
 
-export type ChartInterval = `${number}m` | '1D';
+export type ChartInterval = `${number}m` | '1D' | '1W' | '1M';
 
 export const CHART_INTERVAL_MAX_MINUTES = 240;
 /** 預設的週期（選單「常用」沒放的列在「其他」） */
-export const CHART_INTERVALS = ['1m', '5m', '15m', '30m', '60m', '1D'] as const satisfies readonly ChartInterval[];
+export const CHART_INTERVALS = ['1m', '5m', '15m', '30m', '60m', '1D', '1W', '1M'] as const satisfies readonly ChartInterval[];
 export const DEFAULT_CHART_INTERVAL: ChartInterval = '5m';
 /** 常用週期的預設（＝改版前工具列的五顆） */
 export const DEFAULT_CHART_FAVORITES: readonly ChartInterval[] = ['1m', '5m', '15m', '60m', '1D'];
@@ -28,7 +28,7 @@ const MINUTE_ID = /^([1-9]\d{0,2})m$/;
 
 /** 合法的週期 id 才回傳，否則 null */
 export function parseChartInterval(v: unknown): ChartInterval | null {
-    if (v === '1D') return '1D';
+    if (v === '1D' || v === '1W' || v === '1M') return v;
     if (typeof v !== 'string') return null;
     const m = MINUTE_ID.exec(v);
     if (!m) return null;
@@ -48,11 +48,17 @@ export function customMinutesInterval(text: string): ChartInterval | null {
 }
 
 export function intervalMinutes(id: ChartInterval): number {
-    return id === '1D' ? 1440 : parseInt(id, 10);
+    if (id === '1D') return 1440;
+    if (id === '1W') return 10080;
+    if (id === '1M') return 43200;
+    return parseInt(id, 10);
 }
 
 export function intervalLabel(id: ChartInterval): string {
-    return id === '1D' ? '日K' : `${parseInt(id, 10)}分`;
+    if (id === '1D') return '日K';
+    if (id === '1W') return '週K';
+    if (id === '1M') return '月K';
+    return `${parseInt(id, 10)}分`;
 }
 
 export function isPresetInterval(id: ChartInterval): boolean {
@@ -60,8 +66,9 @@ export function isPresetInterval(id: ChartInterval): boolean {
 }
 
 // 只抓 1 分 K、前端聚合：取不小於 N 的最小預設週期的天數；60 分以上最多 120 天。
-// 日 K 台股 240 天、美股 120 天；美股 1 分 K 多一天（週末連假）
+// 日 K 台股 240 天、美股 120 天；週／月 K 台股 360 天、美股 180 天；美股 1 分 K 多一天（週末連假）
 export function fetchDaysFor(minutes: number, us: boolean): number {
+    if (minutes >= 10080) return us ? 180 : 360;
     if (minutes >= 1440) return us ? 120 : 240;
     if (minutes <= 1) return us ? 4 : 3;
     if (minutes <= 5) return 10;

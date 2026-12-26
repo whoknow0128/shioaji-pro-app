@@ -32,17 +32,21 @@ beforeEach(() => {
 });
 
 describe('interval ids', () => {
-    it('accepts the old values, 30m and any 1–240 minute id', () => {
-        for (const v of ['1m', '5m', '15m', '60m', '1D', '30m', '3m', '45m', '240m']) expect(isChartInterval(v)).toBe(true);
+    it('accepts the old values, 30m, 1W, 1M and any 1–240 minute id', () => {
+        for (const v of ['1m', '5m', '15m', '60m', '1D', '1W', '1M', '30m', '3m', '45m', '240m']) expect(isChartInterval(v)).toBe(true);
     });
     it('rejects malformed or out-of-range ids', () => {
-        for (const v of ['0m', '241m', '05m', '3M', '1d', '3h', '1W', ' 3m', '3', 3, null, undefined, '1.5m']) expect(isChartInterval(v)).toBe(false);
+        for (const v of ['0m', '241m', '05m', '3M', '1d', '1w', '2W', '3h', ' 3m', '3', 3, null, undefined, '1.5m']) expect(isChartInterval(v)).toBe(false);
     });
     it('labels and minutes', () => {
         expect(intervalLabel('5m')).toBe('5分');
         expect(intervalLabel('1D')).toBe('日K');
+        expect(intervalLabel('1W')).toBe('週K');
+        expect(intervalLabel('1M')).toBe('月K');
         expect(intervalMinutes('45m')).toBe(45);
         expect(intervalMinutes('1D')).toBe(1440);
+        expect(intervalMinutes('1W')).toBe(10080);
+        expect(intervalMinutes('1M')).toBe(43200);
     });
     it('parses custom minute input', () => {
         expect(customMinutesInterval(' 3 ')).toBe('3m');
@@ -50,8 +54,8 @@ describe('interval ids', () => {
         for (const v of ['0', '241', '1.5', '-3', '', 'abc', '3m']) expect(customMinutesInterval(v)).toBeNull();
     });
     it('keeps the old fetch ranges for the old intervals', () => {
-        expect([1, 5, 15, 60, 1440].map((m) => fetchDaysFor(m, false))).toEqual([3, 10, 20, 60, 240]);
-        expect([1, 5, 15, 60, 1440].map((m) => fetchDaysFor(m, true))).toEqual([4, 10, 20, 60, 120]);
+        expect([1, 5, 15, 60, 1440, 10080, 43200].map((m) => fetchDaysFor(m, false))).toEqual([3, 10, 20, 60, 240, 360, 360]);
+        expect([1, 5, 15, 60, 1440, 10080, 43200].map((m) => fetchDaysFor(m, true))).toEqual([4, 10, 20, 60, 120, 180, 180]);
         expect(fetchDaysFor(3, false)).toBe(10);
         expect(fetchDaysFor(30, false)).toBe(30);
         expect(fetchDaysFor(90, false)).toBe(90);

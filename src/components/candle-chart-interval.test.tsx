@@ -163,7 +163,20 @@ describe('CandleChart interval menu (#444)', () => {
         // 舊的一排週期鈕不見了
         for (const l of ['1m', '5m', '15m', '60m', '1D']) expect(btn(r, l)).toHaveLength(0);
         expect(intervalMenu(r).props.triggerLabel).toBe('K 線週期：5分');
-        expect(menuRadios(r)).toEqual({ 常用: ['1m', '5m', '15m', '60m', '1D'], 其他: ['30m'] });
+        expect(menuRadios(r)).toEqual({ 常用: ['1m', '5m', '15m', '60m', '1D'], 其他: ['30m', '1W', '1M'] });
+    });
+
+    it('loads 1W and 1M with 360-day TW fetch range', async () => {
+        setNow('2026-09-25T20:00:00');
+        fetchMock.mockResolvedValue(BARS);
+        const r = mount({ contract: { ...stk }, interval: '1W', onIntervalChange: () => {} });
+        await flush();
+        expect(intervalMenu(r).props.triggerLabel).toBe('K 線週期：週K');
+        expect(fromDays().at(-1)).toBe(dateStrOffset(360));
+        act(() => r.update(createElement(CandleChart, { contract: { ...stk }, interval: '1M', onIntervalChange: () => {} } as any)));
+        await flush();
+        expect(intervalMenu(r).props.triggerLabel).toBe('K 線週期：月K');
+        expect(fromDays().at(-1)).toBe(dateStrOffset(360));
     });
 
     it('loads a stored custom interval (3m) with the 5m fetch range', async () => {

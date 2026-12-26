@@ -20,10 +20,10 @@ describe('toggleVisibleTf', () => {
         expect(shown(back, 7)).toBe(false);
     });
 
-    it('隱藏 1 分後，之後才加的 45 分（以及其他沒列的週期）仍然顯示', () => {
+    it('隱藏 1 分後，之後才加的 45 分、週 K、月 K（以及其他沒列的週期）仍然顯示', () => {
         const hide1 = toggleVisibleTf(undefined, 1);
         expect(shown(hide1, 1)).toBe(false);
-        for (const m of [2, 3, 7, 45, 90, 240, 5, 1440]) expect(shown(hide1, m)).toBe(true);
+        for (const m of [2, 3, 7, 45, 90, 240, 5, 1440, 10080, 43200]) expect(shown(hide1, m)).toBe(true);
     });
 
     it('每個週期都勾回才存 undefined（全部顯示）', () => {
@@ -80,7 +80,7 @@ describe('舊版存的白名單（只有 1／5／15／60／日 K 五個週期）
 
 // 模型：每個週期各自記「隱藏與否」；任意起點（未設定、每一種舊白名單）、任意勾選順序，只有被點的那個週期會變
 it('任意起點與勾選順序：每次只改被點的週期，存檔／重讀（JSON）後結果相同', () => {
-    const POOL = [1, 2, 5, 7, 15, 30, 45, 60, 90, 240, 1440];
+    const POOL = [1, 2, 5, 7, 15, 30, 45, 60, 90, 240, 1440, 10080, 43200];
     const LEGACY = [1, 5, 15, 60, 1440];
     const starts: (number[] | undefined)[] = [undefined];
     for (let mask = 0; mask < 32; mask++) starts.push(LEGACY.filter((_, i) => mask & (1 << i)));

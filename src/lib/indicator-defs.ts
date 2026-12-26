@@ -974,10 +974,12 @@ export interface IndicatorInstance {
 // 設定清單只列預設＋常用＋目前週期，不是全集；所以白名單一律寫成「全集扣掉隱藏的」，
 // 清單外的週期（沒放進常用的 7 分、之後才加的 45 分）維持顯示，不會被「清單全勾」或新週期默默改掉。
 
-/** visibleTf 的全集：1–240 分＋日 K（1440） */
+/** visibleTf 的全集：1–240 分＋日 K（1440）、週 K（10080）、月 K（43200） */
 export const INDICATOR_TF_DOMAIN: readonly number[] = [
     ...Array.from({ length: CHART_INTERVAL_MAX_MINUTES }, (_, i) => i + 1),
     1440,
+    10080,
+    43200,
 ];
 /** 改版前只有這五個週期 */
 const LEGACY_TF = [1, 5, 15, 60, 1440];
