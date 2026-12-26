@@ -1,6 +1,6 @@
 // src/ui/types.ts — src/ui 元件的介面。頁面只認這些介面，不直接碰 UI 套件。
 
-import type { ReactNode } from 'react';
+import type { ReactNode, ReactElement, Ref } from 'react';
 
 /**
  * 一般用法只給 `title`：元件畫標題列（標題與右上 ✕）、置中的預設外觀與遮罩，內容有內距、太長會自己捲。Esc 由元件處理
@@ -97,6 +97,11 @@ export interface TabsProps<T extends string> {
     activateOnFocus?: boolean;
     /** 分頁列的排列方向，決定用上下鍵還是左右鍵換頁（預設 vertical）。版面改成橫排時要跟著改 */
     orientation?: 'horizontal' | 'vertical';
+    /** 和分頁列同一列、排在分頁後面的內容（例：底部面板的狀態、篩選與更新鈕）；不在分頁列（tablist）裡，Tab 鍵順序在分頁之後、內容之前。
+     * 給了時分頁列和它包在同一列（`headerClassName`），寬度不夠時換行 */
+    actions?: ReactNode;
+    /** 有 `actions` 時，包住分頁列與 `actions` 那一列的樣式（例：內距、下框線）；排列（橫排、置中、換行）由元件給 */
+    headerClassName?: string;
     /** 目前分頁的內容 */
     children: ReactNode;
 }
@@ -170,6 +175,9 @@ export interface SegmentedProps<T extends string | number> {
     onChange: (value: T) => void;
     options: { value: T; label: string }[];
     label: string;
+    /** 高度（預設 md 28px）；工具列、面板標題列裡用 sm（24px，〈控制項高度〉） */
+    size?: 'sm' | 'md';
+    disabled?: boolean;
 }
 
 /**
@@ -274,11 +282,11 @@ export interface HoverPopoverProps {
 }
 
 /**
- * 編輯器式的分頁列（例：Chat 的對話分頁）：分頁可以關閉、可以新增，太多時分頁列可以橫向捲動。
+ * 編輯器式的分頁列（例：Agent Station 的對話分頁）：分頁可以關閉、可以新增，太多時分頁列可以橫向捲動。
  * 外觀由元件決定（`ui.css.ts` 的 `editorTab*`）：選中＝面板底色＋主要文字＋下緣 2px 強調色。
  * 和 `Tabs` 一樣，`items` 不含內容，頁面依 `value` 決定 `children` 畫哪一頁；換頁時內容不重新掛上、不播動畫。
  * 方向鍵只移動焦點，按 Enter、空白鍵或點擊才換頁；焦點在分頁上按 Delete 關閉那一頁（`onClose`）。
- * 關閉後由頁面決定換到哪一頁（改 `value`）。關閉前焦點在分頁列裡時：關的是選中的分頁，焦點移到新的選中分頁；
+ * （`closeOnDelete={false}` 可以關掉這個按鍵）。關閉後由頁面決定換到哪一頁（改 `value`）。關閉前焦點在分頁列裡時：關的是選中的分頁，焦點移到新的選中分頁；
  * 關的是別的分頁，焦點移到原位置的分頁（連按 Delete 可以一路關下去）；沒有分頁時移到新增鈕
  * @example
  * ```tsx
@@ -287,6 +295,10 @@ export interface HoverPopoverProps {
  *     value={active}
  *     onChange={setActive}
  *     onClose={closeTab}
+ *     onRename={(id, title) => (title === null ? resetTitle(id) : setTitle(id, title))}
+ *     onTabContextMenu={(id, { rename }) => [{ items: [
+ *         { key: 'rename', label: '改名', icon: <Pencil className={icon.sm} />, onSelect: rename },
+ *     ] }]}
  *     add={{ label: '新對話', onAdd: openNew }}
  *     actions={<Menu label='分頁' triggerLabel='更多' trigger={<Ellipsis className={icon.sm} aria-hidden />}
  *         triggerClassName={iconButton()} groups={[{ items: moreItems }]} />}
@@ -310,6 +322,34 @@ export interface EditorTabsProps<T extends string> {
     label: string;
     /** 給了就每個分頁都有關閉鈕（`closable: false` 的除外），焦點在分頁上時 Delete 也會關閉 */
     onClose?: (value: T) => void;
+    /**
+     * 焦點在分頁上按 Delete（或 Backspace）關閉分頁；預設 true。給 false 時只剩關閉鈕與中鍵，
+     * 選中分頁的關閉鈕改成可以用 Tab 鍵走到（只用鍵盤也關得掉）
+     */
+    closeOnDelete?: boolean;
+    /**
+     * 給了就可以雙擊分頁就地改名：Enter 或失焦送出，Esc 取消。`label` 前後空白已去掉；清空時是 null（由頁面回到自動標題）；
+     * 沒改就不呼叫。長度不限制，要限制由頁面決定
+     */
+    onRename?: (value: T, label: string | null) => void;
+    /**
+     * 給了就有分頁的右鍵選單（焦點在分頁上時也可以按 Shift+F10 或選單鍵；觸控是長按）：回傳那個分頁的項目，寫法同 `Menu` 的 `groups`；回傳空陣列就不開。
+     * 開啟前會先呼叫一次（看是不是空的），選單開著時每次重畫也都會呼叫：只算項目、不要在裡面改狀態。`rename` 開始就地改名（要給 `onRename`），
+     * 選單收起之後才呼叫也可以
+     */
+    onTabContextMenu?: (value: T, actions: { rename: () => void }) => MenuGroup[];
+    /**
+     * 正在就地改名的分頁；給了（含 null）就由頁面控制（例：頁面自己的快捷鍵開始改名），要一起給 `onRename`、`onRenamingChange`。
+     * 不給時由元件自己記。改成別的分頁或 null 時，輸入到一半的標題照失焦送出
+     */
+    renaming?: T | null;
+    /** 開始（雙擊、右鍵選單的 `rename`）與結束（Enter、失焦、Esc、分頁被拿掉、分頁列卸載時是 null，在 `onRename` 之後）時呼叫 */
+    onRenamingChange?: (value: T | null) => void;
+    /**
+     * 按 Enter、Esc 結束改名後焦點去哪裡（例：對話輸入框）；不給或回傳 null 時回到那個分頁。
+     * 失焦結束、或焦點已經被移到別處時不呼叫
+     */
+    renameFinalFocus?: () => HTMLElement | null;
     /** 分頁列最後的「+」鈕；`label` 是它的名稱（例：「新對話」） */
     add?: { label: string; onAdd: () => void };
     /** 分頁列右端的內容（例：「更多」的 `Menu`）；不跟著分頁捲動 */
@@ -318,8 +358,13 @@ export interface EditorTabsProps<T extends string> {
     className?: string;
     /** 內容區的樣式 */
     panelClassName?: string;
-    /** 目前分頁的內容 */
-    children: ReactNode;
+    /** 目前分頁的內容；不給就只畫分頁列（在 `TabGroupPanel` 裡，內容放在 body 或 `RetainedPaneHost`） */
+    children?: ReactNode;
+    /**
+     * 放在 `TabGroupSplitLayout` 的格子裡時給那一格的 id：分頁可以拖（排序、拖到別格、拖到邊緣開新的分割），
+     * 拖曳中在插入位置畫一條線；有分割而這一格不是焦點時，分頁列變暗、選中分頁的底線改成次要色。不給時和原本一樣
+     */
+    groupId?: string;
 }
 
 export interface EditorTabItem<T extends string> {
@@ -372,6 +417,10 @@ export interface EditorTabItem<T extends string> {
  * ```
  */
 export interface MenuProps {
+    /** @example triggerRef={pickerRef} // 行內編輯完成後還原焦點 */
+    triggerRef?: Ref<HTMLButtonElement>;
+    /** @example tooltip // 顯示 triggerLabel */
+    tooltip?: boolean;
     /** 選單的名稱（給螢幕閱讀器） */
     label: string;
     /** 按鈕的內容 */
@@ -408,6 +457,8 @@ export interface MenuRadioGroup<V extends string = string> {
 }
 
 export interface MenuItem {
+    /** @example { key: 'group', label: '依類別分區', checked: grouped, onSelect: toggleGroup } */
+    checked?: boolean;
     key: string;
     label: string;
     /** 名稱下面的一行說明 */
@@ -428,5 +479,154 @@ export interface MenuRadioItem<V extends string = string> {
     description?: string;
     icon?: ReactNode;
     /** 不能選的選項：原因寫在 `description` */
+    disabled?: boolean;
+}
+
+/** 分割方向：`horizontal`＝左右並排，`vertical`＝上下 */
+export type TabGroupSplitDirection = 'horizontal' | 'vertical';
+
+/**
+ * 分割版面樹：每一格（leaf）是一個分頁群組（group），每個分割（split）把空間分給 `first`（左或上）與 `second`（右或下）。
+ * `ratio` 是 `first` 佔的比例，缺省 0.5；拖拉與鍵盤調整的範圍是 `MIN_SPLIT_RATIO`–`MAX_SPLIT_RATIO`（0.15–0.85），
+ * 還原的比例在範圍外時照畫、只能往內調
+ * @example
+ * ```tsx
+ * const layout: TabGroupLayoutNode<GroupId> = {
+ *     type: 'split', direction: 'horizontal', ratio: 0.6,
+ *     first: { type: 'leaf', groupId: 'g1' },
+ *     second: { type: 'split', direction: 'vertical', first: { type: 'leaf', groupId: 'g2' }, second: { type: 'leaf', groupId: 'g3' } },
+ * };
+ * ```
+ */
+export type TabGroupLayoutNode<G extends string = string> =
+    | { type: 'leaf'; groupId: G }
+    | { type: 'split'; direction: TabGroupSplitDirection; first: TabGroupLayoutNode<G>; second: TabGroupLayoutNode<G>; ratio?: number };
+
+/** 新分割開在來源 group 的哪一邊 */
+export type TabSplitDirection = 'left' | 'right' | 'up' | 'down';
+
+/** `TabGroupSplitLayout` 需要的 group 資料：判斷無效的拖放（例：同一個 group 只剩一個分頁）、取消拖曳時還原選中 */
+export interface TabGroup<G extends string = string, T extends string = string> {
+    id: G;
+    activeTabId: T | null;
+    /** 分頁列上的順序 */
+    tabOrder: readonly T[];
+}
+
+/**
+ * 分頁群組分割（照 Orca 的 tab group）：依 `layout` 畫出每一格，兩格之間是 1px 的分隔線（拖拉或鍵盤調整比例）；
+ * 每一格畫什麼由 `renderGroup` 決定，通常是 `TabGroupPanel`＋`EditorTabs`（要給同一個 `groupId` 分頁才能拖）。
+ * 分頁可以在分頁列裡排序、拖到別格的分頁列或 body、拖到某一格的左右 20% 或 body 上下 20% 開新的分割（藍色色塊標出新的一格）；
+ * Esc 取消拖曳。版面、分頁歸屬與選中都由頁面保存：元件只呼叫回呼，頁面改完再把新的 `layout`、`groups` 傳回來。
+ * 重的內容（例：對話）不要放在 `renderGroup` 裡：分割改變時會重新掛上；改用 `RetainedPaneHost` 疊上去（範例見 `RetainedPaneHostProps`）
+ * @example
+ * ```tsx
+ * <TabGroupSplitLayout<GroupId, ConvId>
+ *     layout={layout}
+ *     groups={groups}
+ *     focusedGroupId={focused}
+ *     onFocusGroup={setFocused}
+ *     onSplitRatioChange={(path, ratio) => setLayout(updateSplitRatio(layout, path ? path.split('.') : [], ratio))}
+ *     onDropTab={moveTab}
+ *     onReorderTabs={reorder}
+ *     onPreviewDragActiveTab={({ groupId, tabId, activeGroupId }) => { selectTab(groupId, tabId); setFocused(activeGroupId); }}
+ *     renderGroup={(groupId) => (
+ *         <TabGroupPanel groupId={groupId} strip={
+ *             <EditorTabs groupId={groupId} label='對話' value={activeOf(groupId)} onChange={(v) => selectTab(groupId, v)}
+ *                 items={tabsOf(groupId)} onClose={closeTab} />
+ *         } />
+ *     )}
+ * />
+ * ```
+ */
+export interface TabGroupSplitLayoutProps<G extends string, T extends string> {
+    layout: TabGroupLayoutNode<G>;
+    groups: readonly TabGroup<G, T>[];
+    /** 目前的焦點 group；有分割時其他 group 的分頁列變暗、選中分頁的底線改成次要色 */
+    focusedGroupId?: G;
+    /** 每一格畫什麼；通常是 `<TabGroupPanel groupId strip={<EditorTabs groupId … />}>…</TabGroupPanel>` */
+    renderGroup: (groupId: G) => ReactNode;
+    /** 按下或聚焦某一格（含疊在上面的 `RetainedPaneHost`，由它的 `onFocusOwningGroup` 另外接） */
+    onFocusGroup: (groupId: G) => void;
+    /** 分隔線放開一次、鍵盤每按一次呼叫一次。`nodePath` 是分割在樹裡的位置（例：`'first.second'`，根是 `''`） */
+    onSplitRatioChange: (nodePath: string, ratio: number) => void;
+    /**
+     * 分頁放到別格（`index` 省略＝放最後），或拖到某一格的邊緣開新的分割（`splitDirection`：新的一格在 `groupId` 的哪一邊）。
+     * 來源 group 被拖空時由頁面收起（`collapseGroupLayout`）
+     */
+    onDropTab: (tabId: T, target: { groupId: G; index?: number; splitDirection?: TabSplitDirection }) => void;
+    /** 同一格裡重排 */
+    onReorderTabs: (groupId: G, tabOrder: T[]) => void;
+    /**
+     * 拖曳中預覽：滑到別格的 body 時先顯示那一格的內容（`tabId` 是那一格要選的分頁，`activeGroupId` 是焦點 group）。
+     * 取消拖曳時，元件用拖曳前的選中與焦點再呼叫一次還原；跨格放下時，在 `onDropTab` 之前呼叫一次，把來源格的選中還原
+     */
+    onPreviewDragActiveTab?: (args: { groupId: G; tabId: T | null; activeGroupId: G }) => void;
+    /** 最外層的樣式（例：在面板裡撐滿） */
+    className?: string;
+}
+
+/**
+ * 分割版面裡的一格：上面是分頁列，下面是內容（body）。只能放在 `TabGroupSplitLayout` 的 `renderGroup` 裡。
+ * 按下或聚焦這一格時呼叫版面的 `onFocusGroup`；拖曳時 body 是「放進這一格」的目標
+ * @example
+ * ```tsx
+ * <TabGroupPanel groupId={groupId} strip={<EditorTabs groupId={groupId} … />}>
+ *     {isEmpty ? <NewConversationPicker /> : null}
+ * </TabGroupPanel>
+ * ```
+ */
+export interface TabGroupPanelProps<G extends string> {
+    groupId: G;
+    /** 分頁列（通常是 `EditorTabs`，要給同一個 `groupId`，分頁才能拖） */
+    strip: ReactNode;
+    /** body 裡的內容（例：空的一格的選擇頁）；重的內容改用 `RetainedPaneHost` 疊上來 */
+    children?: ReactNode;
+}
+
+/**
+ * 疊在某一格 body 上的內容：放在分割樹外面（和 `TabGroupSplitLayout` 同一個 `position: relative` 的容器裡、排在它後面），
+ * 分割、收起、分頁搬到別格時不重新掛上（state 與捲動位置都在）。每個分頁一個，用分頁 id 當 key，`groupId` 是它現在所在的格子；
+ * 看得見時是 `tabpanel`，名稱是那一格選中的分頁
+ * @example
+ * ```tsx
+ * <div className={css.stage}>
+ *     <TabGroupSplitLayout … />
+ *     {tabs.map((t) => (
+ *         <RetainedPaneHost key={t.id} groupId={t.groupId} isVisible={activeOf(t.groupId) === t.id} onFocusOwningGroup={setFocused}>
+ *             <Conversation id={t.id} />
+ *         </RetainedPaneHost>
+ *     ))}
+ * </div>
+ * ```
+ */
+export interface RetainedPaneHostProps<G extends string> {
+    /** 現在所在的格子；`undefined` 時不顯示 */
+    groupId: G | undefined;
+    isVisible: boolean;
+    /** 按下或聚焦這塊內容時（它不在格子的 DOM 裡，版面的 `onFocusGroup` 收不到） */
+    onFocusOwningGroup?: (groupId: G) => void;
+    /** 每次從看不見變成看得見時呼叫一次（含掛上時就看得見）；在量到位置、children 掛上之後。換成新的函式不會再呼叫 */
+    onShown?: (host: HTMLElement) => void;
+    children: ReactNode;
+}
+
+
+/** @example <Tooltip label='加入'><button aria-label='加入'>…</button></Tooltip> */
+export interface TooltipProps {
+    label: string;
+    children: ReactElement;
+}
+
+/** @example <ContextMenu label='商品操作' groups={groups}><div tabIndex={0}>商品</div></ContextMenu> */
+export interface ContextMenuProps extends Pick<MenuProps, 'groups' | 'label' | 'disabled'> {
+    children: ReactElement;
+}
+
+/** @example <ConfirmDialog open={open} title='刪除清單' confirm='確認刪除' onConfirm={remove} onClose={close}>無法復原。</ConfirmDialog> */
+export interface ConfirmDialogProps extends Pick<DialogProps, 'open' | 'title' | 'children' | 'onClose'> {
+    title: string;
+    confirm: string;
+    onConfirm: () => void;
     disabled?: boolean;
 }

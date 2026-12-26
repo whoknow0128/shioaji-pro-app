@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../ui', () => import('../ui/test-double'));
 import { created, kbars, rangeHandlers } from './chart-session.test-harness';
 
 vi.hoisted(() => {

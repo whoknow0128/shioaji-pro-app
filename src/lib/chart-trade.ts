@@ -14,17 +14,19 @@
 //   · 美股日 K：交易日在美東 21:00 換日，夜盤 21:00–24:00 歸下一個交易日
 //   · 台股 K 線：沿用 main 的 [m, m+60) → m+60（kbars.ts 的慣例；與 21391
 //     歷史比對，盤中整秒成交如 TXF 09:36:00.000000 歸 09:37）。不做收盤
-//     夾回 — 期/選有日盤到 16:15 的商品（BRF、GDF、RHF…），SessionKind
+//     夾回 — 期/選有日盤到 16:15 的商品（TGF、GDF、RHF…），SessionKind
 //     不知道個別合約的收盤時間
 //   · 台股走勢：沿用 main 的 tickBucket（在走勢元件內，依當段時段框架）
 // - N 分 K／日 K：美股由分鐘標籤聚合（與 utils/kbars.aggregate 同一套）；
-//   台股 N 分 K floor+N，期貨／選擇權日 K 以上依夜盤換日（15:00 / 長日盤 17:00，
-//   跨週末併週一），現貨／指數依日曆日
+//   台股 N 分 K 以 1 分 K 標籤分桶（與 utils/kbars.aggregate 同一套，支援 #444/#421），
+//   N 分 K 的起算點（整點對齊／從開盤起算，#421）由 anchorKind 決定，見 chart-bucket-anchor；
+//   期貨／選擇權日 K 以上依夜盤換日（15:00 / 長日盤 17:00，跨週末併週一），現貨／指數依日曆日
 
+import { anchoredBarTime } from './chart-bucket-anchor';
 import { hasNightSession, isUsSessionKind, sessionWindowFor, type SessionKind } from './intraday-session';
 import { usSessionAcceptsTrade, type UsChartSession } from './us/us-chart-session';
 import { isUsRegularTrade, isUsTiclTrade, nyWallClockSec, US_TRADING_DAY_SHIFT_SEC, usMinuteLabel, usSessionFrame, type UsTickMeta } from './us/us-quotes';
-import { macroBucketTime, wallClockToUtcPrecise, type MacroBucketOptions } from './utils/kbars';
+import { barTimeOfLabel, macroBucketTime, wallClockToUtcPrecise } from './utils/kbars';
 
 export interface ChartTrade {
     /** 牆鐘編碼秒數（含小數秒） */
@@ -35,9 +37,18 @@ export interface ChartTrade {
     volumeOnly?: boolean;
 }
 
+// 同一筆成交，每張收逐筆的 K 線都會換算一次時間（#555）：記住上一筆的結果
+const lastTwTime = { date: '', time: '', t: NaN };
+
 /** 台股（行情 store 的 tick／指數 quote）：date＋time 字串，time 可帶小數秒 */
 export function twChartTrade(date: string, time: string, price: number, volume: number): ChartTrade | null {
-    const t = wallClockToUtcPrecise(`${date}T${time}`);
+    const m = lastTwTime;
+    if (time !== m.time || date !== m.date) {
+        m.t = wallClockToUtcPrecise(`${date}T${time}`);
+        m.date = date;
+        m.time = time;
+    }
+    const t = m.t;
     if (!Number.isFinite(t) || !Number.isFinite(price)) return null;
     return { time: t, price, volume: Number.isFinite(volume) ? volume : 0 };
 }
@@ -92,27 +103,28 @@ export function candleMinuteLabel(kind: SessionKind, t: number): number {
     return twCandleMinuteLabel(t);
 }
 
-/** 1 分 K 標籤 → N 分 K／日週月 K 的標籤（與 aggregate 相同；macroOpts 見 aggregate） */
-export function barTimeOfLabel(
-    label: number,
-    minutes: number,
-    macroOpts: number | MacroBucketOptions = 0,
-): number {
-    if (minutes <= 1) return label;
-    if (minutes >= 1440) return macroBucketTime(label, minutes, macroOpts);
-    const bucketSec = minutes * 60;
-    return Math.ceil(label / bucketSec) * bucketSec;
-}
+/** 1 分 K 標籤 → N 分 K／日週月 K 的標籤（與 aggregate 相同；定義在 utils/kbars） */
+export { barTimeOfLabel };
 
-/** K 線：成交所屬的 K 棒標籤；twFuturesResetHour 僅台股期選日 K 以上使用（預設 15） */
+/**
+ * K 線：成交所屬的 K 棒標籤。
+ * anchorKind：從開盤起算時的時段種類（chart-bucket-anchor 的 bucketAnchorKind），null／不給＝整點對齊；
+ * 亦相容舊簽名將第 4 參數直接傳入 twFuturesResetHour（15 | 17）。
+ * twFuturesResetHour：僅台股期選日 K 以上使用（預設 15）。
+ */
 export function candleBarTime(
     kind: SessionKind,
     t: number,
     minutes: number,
+    anchorKind: SessionKind | number | null = null,
     twFuturesResetHour = 15,
 ): number {
-    if (isUsSessionKind(kind)) return barTimeOfLabel(usKindMinuteLabel(kind, t), minutes, US_TRADING_DAY_SHIFT_SEC);
-    // 台股：期貨／選擇權日週月 K 依夜盤換日（15:00 / 長日盤 17:00，跨週末併週一），其餘依日曆日；N 分 K floor+N
+    if (typeof anchorKind === 'number') {
+        twFuturesResetHour = anchorKind;
+        anchorKind = null;
+    }
+    if (isUsSessionKind(kind)) return anchoredBarTime(anchorKind, usKindMinuteLabel(kind, t), minutes, US_TRADING_DAY_SHIFT_SEC);
+    // 台股：期貨／選擇權日週月 K 依夜盤換日（15:00 / 長日盤 17:00，跨週末併週一），其餘依日曆日
     if (minutes >= 1440) {
         return macroBucketTime(
             t,
@@ -120,6 +132,5 @@ export function candleBarTime(
             hasNightSession(kind) ? { twFuturesResetHour } : 0,
         );
     }
-    const bucketSec = minutes * 60;
-    return Math.floor(t / bucketSec) * bucketSec + bucketSec;
+    return anchoredBarTime(anchorKind, twCandleMinuteLabel(t), minutes);
 }

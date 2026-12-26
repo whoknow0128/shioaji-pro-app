@@ -2,7 +2,8 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { created, kbars } from './chart-session.test-harness';
+vi.mock('../ui', () => import('../ui/test-double'));
+import { created, kbars, emitTick } from './chart-session.test-harness';
 
 vi.hoisted(() => {
     const store = new Map<string, string>();
@@ -14,6 +15,7 @@ vi.hoisted(() => {
 vi.mock('../lib/trade', () => ({ notify: () => {}, placeQuickOrder: async () => {} }));
 vi.mock('../lib/shioaji', () => ({ cancelOrder: async () => {}, updateOrderPrice: async () => {} }));
 vi.mock('lightweight-charts', async () => (await import('./chart-session.test-harness')).lwMock());
+vi.mock('../lib/stream', async (orig) => (await import('./chart-session.test-harness')).streamMock(await orig<object>()));
 
 let quote: any = undefined;
 const listeners = new Set<() => void>();
@@ -44,7 +46,7 @@ const stk = { code: '2330', security_type: 'STK', exchange: 'TSE', target_code: 
 
 function pushTick(date: string, time: string, close: number, code = 'TXFR1') {
     quote = { tick: { code, date, time, close, volume: 3 }, seq: Math.random(), lastDir: 0, flashSeq: 0 };
-    act(() => listeners.forEach((l) => l()));
+    act(() => { emitTick(quote.tick); listeners.forEach((l) => l()); });
 }
 const flush = async () => {
     for (let i = 0; i < 6; i++) await act(async () => {});
@@ -167,7 +169,7 @@ describe('CandleChart 全盤/日盤 ', () => {
         );
         const r = mount({ contract: fut, sessionMode: 'day', onSessionModeChange: () => {} });
         await flush();
-        act(() => btn(r, '1m')[0]!.props.onClick());
+        act(() => btn(r, '1分')[0]!.props.onClick());
         await flush();
         const up = () => candles().update.mock.calls;
         let n = up().length;
@@ -200,13 +202,15 @@ describe('CandleChart 全盤/日盤 ', () => {
         expect(btn(r, '日盤')[0]!.props['aria-pressed']).toBe(false);
     });
 
-    it('long day-session products (FX, underlying E) get no toggle and keep all bars', async () => {
+    it('long day-session products (FX, underlying E): 日盤 keeps the afternoon up to 16:15', async () => {
         setNow('2026-09-25T20:00:30');
-        fetchMock.mockResolvedValue(DATA);
-        const r = mount({ contract: { ...fut, code: 'RTFR1', underlying_kind: 'E' }, sessionMode: 'day', onSessionModeChange: () => {} });
+        fetchMock.mockResolvedValue(kbars([['2026-09-25T08:45:00', '2026-09-25T16:15:00', () => 100], ['2026-09-25T17:25:00', '2026-09-25T20:00:00', () => 200]]));
+        const r = mount({ contract: { ...fut, code: 'RTFR1', underlying_kind: 'E' }, interval: '1m', sessionMode: 'day', onSessionModeChange: () => {} });
         await flush();
-        expect(btn(r, '日盤')).toHaveLength(0);
-        expect((candles().last as any[]).some((b) => b.close === 200)).toBe(true);
+        expect(btn(r, '日盤')[0]!.props.title).toContain('08:45–16:15');
+        const shown = candles().last as any[];
+        expect(shown.some((b) => b.close === 200)).toBe(false);
+        expect(new Date(shown.at(-1).time * 1000).toISOString().slice(11, 16)).toBe('16:15');
     });
 
     it('popout: inherited 日盤 is the initial value, then local', async () => {
@@ -276,7 +280,7 @@ describe('CandleChart 全盤/日盤 ', () => {
         const r = mount({ contract: fut, sessionMode: 'all', onSessionModeChange: () => {} });
         await flush();
         expect(shown().length).toBeGreaterThan(0);
-        act(() => btn(r, '1m')[0]!.props.onClick());
+        act(() => btn(r, '1分')[0]!.props.onClick());
         await flush();
         expect(shown()).toHaveLength(0);
     });
@@ -349,7 +353,7 @@ describe('CandleChart 全盤/日盤 ', () => {
         act(() => btn(r, '日盤')[0]!.props.onClick());
         rerender(r, { contract: fut, sessionMode: mode, onSessionModeChange: onChange });
         await flush();
-        act(() => btn(r, '1m')[0]!.props.onClick());
+        act(() => btn(r, '1分')[0]!.props.onClick());
         await flush();
         b.resolve(DATA);
         await flush();

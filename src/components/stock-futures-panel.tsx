@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveSnapshots } from '../hooks/use-live-snapshots';
 import { pickUnderlying, useStockCatalog } from '../hooks/use-stock-catalog';
 import { primeContract } from '../lib/contracts-cache';
+import { watchlistErrorNotice } from '../lib/watchlist-confirm';
 import {
     fetchFutures
 } from '../lib/shioaji';
@@ -32,7 +33,7 @@ export function StockFuturesPanel({
     contract,
 }: {
     onPick: (code: string) => void;
-    onAdd: (contract: ContractInfo) => Promise<unknown>;
+    onAdd?: (contract: ContractInfo) => Promise<unknown>;
     contract?: ContractInfo | null;
 }) {
     const [underlying, setUnderlying] = useState<StockMeta | null>(null);
@@ -230,10 +231,10 @@ export function StockFuturesPanel({
                                                 className={styles.iconButton}
                                                 title='加入目前自選清單'
                                                 aria-label={`將 ${contract.code} 加入自選`}
-                                                disabled={!contractsReady}
+                                                disabled={!contractsReady || !onAdd}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    if (!contractsReady || getProductCatalogVersion() !== version) return;
+                                                    if (!onAdd || !contractsReady || getProductCatalogVersion() !== version) return;
                                                     void onAdd(contract)
                                                         .then(() =>
                                                             notify({
@@ -243,14 +244,8 @@ export function StockFuturesPanel({
                                                             }),
                                                         )
                                                         .catch((error) =>
-                                                            notify({
-                                                                kind: 'err',
-                                                                title: '加入自選失敗',
-                                                                body:
-                                                                    error instanceof Error
-                                                                        ? error.message
-                                                                        : String(error),
-                                                            }),
+                                                            notify(watchlistErrorNotice(error, '加入自選',
+                                                                error instanceof Error ? error.message : String(error))),
                                                         );
                                                 }}
                                             >

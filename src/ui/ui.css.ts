@@ -1,11 +1,12 @@
 // src/ui/ui.css.ts — src/ui 元件自己的樣式（shadcn/ui new-york 的外觀、交易終端的密度；
 // 分段按鈕用 components/controls.css.ts 的 segment，下拉選單的按鈕用 controls.css.ts 的 selectButton）
 
-import { createVar, globalStyle, keyframes, style } from '@vanilla-extract/css';
+import { createVar, fallbackVar, globalStyle, keyframes, style } from '@vanilla-extract/css';
 import * as controls from '../components/controls.css';
 import { REDUCED_MOTION, TOUCH } from '../lib/breakpoints';
 import { concentric } from '../lib/radius';
 import { ease, vars } from '../theme.css';
+import { tint } from './tint';
 
 // 進出場用 Base UI 加的 data-starting-style（剛掛上那一刻）與 data-ending-style（關閉中）；
 // 減少動態效果時不位移、不縮放，只留短的淡入，退場直接關
@@ -133,6 +134,9 @@ export const collapsiblePanel = style({
 // 分頁列：指示線以這裡為基準定位
 export const tabList = style({ position: 'relative' });
 
+// Tabs 有 actions 時：分頁列與 actions 同一列，寬度不夠時換行（〈寬度不夠時〉）
+export const tabsHeader = style({ display: 'flex', alignItems: 'center', flexWrap: 'wrap' });
+
 // 指示線的位置與長度（--active-tab-* 由 Base UI 量）；顏色、粗細、貼哪一邊由頁面的 indicatorClassName 給
 export const tabIndicator = style({
     position: 'absolute',
@@ -203,7 +207,7 @@ export const linkTrigger = style({
 });
 
 // z-index 300：蓋在對話框（209–213）上面
-export const positioner = style({ zIndex: 300 });
+export const positioner = style({ zIndex: vars.z.popover });
 
 // 下拉選單：按鈕外觀是 components/controls.css.ts 的 selectButton，另外排好內容和箭頭
 export const selectTrigger = style([
@@ -381,6 +385,12 @@ export const editorTabStrip = style({
     height: vars.controlHeight.lg,
     background: vars.color.inset,
     borderBottom: `1px solid ${vars.color.border}`,
+    selectors: {
+        // 分割版面裡不是焦點的那一格：分頁列疊一層 4% 的前景色變暗（照 Orca 的 data-unfocused-split-group）
+        '[data-unfocused-split-group] &': {
+            backgroundImage: `linear-gradient(${tint('foreground', 0.04)}, ${tint('foreground', 0.04)})`,
+        },
+    },
     '@media': { [TOUCH]: { height: 'auto', minHeight: '44px' } },
 });
 
@@ -410,6 +420,24 @@ export const editorTab = style({
     selectors: {
         '&:hover': { color: vars.color.foreground, background: vars.color.muted },
         '&[data-selected]': { color: vars.color.foreground, background: vars.color.panel, borderBottomColor: vars.color.accent },
+        // 不是焦點的那一格：選中分頁的底線改成次要色，一眼看得出鍵盤與指令會作用在哪一格
+        '[data-unfocused-split-group] &[data-selected]': { borderBottomColor: vars.color.mutedForeground },
+    },
+});
+
+// 分頁拖曳的插入線：2px info 色，畫在插入位置後面那個分頁的左緣（最後一個畫在右緣），分頁本身不位移（照 Orca 的 drop-indicator）
+export const editorTabDropIndicator = style({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    zIndex: 1,
+    width: '2px',
+    borderRadius: vars.radius.sm,
+    background: vars.color.info,
+    pointerEvents: 'none',
+    selectors: {
+        '&[data-side="left"]': { left: '-1px' },
+        '&[data-side="right"]': { right: '-1px' },
     },
 });
 
@@ -437,6 +465,27 @@ export const editorTabButton = style({
     },
     // 觸控時分頁本身至少 44×44（只有短名稱、沒有圖示時也一樣）
     '@media': { [TOUCH]: { minWidth: '44px', minHeight: '44px', justifyContent: 'center' } },
+});
+
+// 改名中：分頁維持開始改名時的寬度（元件寫在 style），太短的標題至少 10rem 才打得下字；
+// 分頁列比這還窄時不超過分頁列（editorTabRoom 由元件量），游標才不會跑到看不到的地方
+export const editorTabRoom = createVar();
+globalStyle(`${editorTab}[data-renaming]`, {
+    minWidth: `min(10rem, ${fallbackVar(editorTabRoom, '10rem')})`,
+    maxWidth: `min(13rem, ${fallbackVar(editorTabRoom, '13rem')})`,
+});
+
+export const editorTabRename = style({
+    selectors: {
+        // 疊在 controls.css.ts 的 input 上：字和分頁標題一樣，焦點外框畫在裡面（分頁列會捲動，畫在外面會被切掉）
+        [`${editorTab} &`]: {
+            flex: 1,
+            minWidth: 0,
+            marginRight: vars.space[3],
+            padding: `0 ${vars.space[2]}`,
+        },
+        [`${editorTab} &:focus-visible`]: { boxShadow: `inset 0 0 0 1px ${vars.color.accent}` },
+    },
 });
 
 export const editorTabIcon = style({ display: 'inline-flex', flexShrink: 0 });
@@ -560,7 +609,7 @@ export const menuItemIcon = style({
     display: 'inline-flex',
     alignItems: 'center',
     flexShrink: 0,
-    height: '1.4em',
+    minHeight: '1.4em',
 });
 
 export const menuItemText = style({ display: 'flex', flexDirection: 'column', gap: vars.space[1], flex: 1, minWidth: 0 });
@@ -596,3 +645,14 @@ export const menuFooter = style({
     fontSize: vars.fontSize[1],
     color: vars.color.mutedForeground,
 });
+
+export const tooltip = style({
+    background: vars.color.foreground,
+    color: vars.color.background,
+    fontSize: vars.fontSize[2],
+    borderRadius: vars.radius.sm,
+    padding: `${vars.space[2]} ${vars.space[3]}`,
+    boxShadow: vars.shadow.popover,
+    maxWidth: '24rem',
+});
+export const confirm = style({ maxWidth: '24rem' });

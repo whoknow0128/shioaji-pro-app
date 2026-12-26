@@ -96,20 +96,19 @@ export function macroBucketTime(
 // 一分鐘且開盤桶只剩 4 根。日 K 依交易日、週 K 對齊週一、月 K 對齊每月 1 日。
 // dayShift：日／週／月 K 分桶前的換日規則 — 美股在美東 21:00 換日（US_TRADING_DAY_SHIFT_SEC），
 // 台股期選在 15:00（長日盤 17:00）換日並跨週末併週一，台股現貨／指數不帶（依日曆日）。
+// barTime：自訂的分桶函式（K 線「N 分 K 從開盤起算」用 chart-bucket-anchor 的 anchoredBarTime，#421）；
+// 沒給時整點對齊（barTimeOfLabel）
 export function aggregate(
     candles: Candle[],
     minutes: number,
     dayShift: number | MacroBucketOptions = 0,
+    barTime?: (label: number) => number,
 ): Candle[] {
     if (minutes <= 1) return candles;
     const out: Candle[] = [];
     let cur: Candle | null = null;
-    const bucketSec = minutes * 60;
     for (const c of candles) {
-        const bucket =
-            minutes >= 1440
-                ? macroBucketTime(c.time, minutes, dayShift)
-                : Math.ceil(c.time / bucketSec) * bucketSec;
+        const bucket = barTime ? barTime(c.time) : barTimeOfLabel(c.time, minutes, dayShift);
         if (!cur || cur.time !== bucket) {
             if (cur) out.push(cur);
             cur = { ...c, time: bucket };
@@ -122,6 +121,27 @@ export function aggregate(
     }
     if (cur) out.push(cur);
     return out;
+}
+
+/**
+ * 1 分 K 標籤 → N 分 K／日 K 的標籤（aggregate 與即時 K 棒共用，兩邊才對得起來）。
+ * N 分 K 以每天 00:00（牆鐘）為起點每 N 分切一根（#444）：N 整除 1440（1、5、15、30、60、120…）
+ * 時與從前的 epoch 對齊完全相同；不整除時每天不漂移，當天最後一根在午夜截斷。
+ * 這是「整點對齊」；「從開盤起算」（#421）見 chart-bucket-anchor 的 anchoredBarTime
+ */
+export function barTimeOfLabel(
+    label: number,
+    minutes: number,
+    dayShift: number | MacroBucketOptions = 0,
+): number {
+    if (minutes <= 1) return label;
+    if (minutes >= 1440) return macroBucketTime(label, minutes, dayShift);
+    const bucketSec = minutes * 60;
+    if (86400 % bucketSec === 0) return Math.ceil(label / bucketSec) * bucketSec;
+    // 標籤 00:00 是前一天最後一分鐘的收盤：歸前一天（off = 86400），和整除時的 ceil 一致
+    const day = Math.ceil(label / 86400) * 86400 - 86400;
+    const off = label - day;
+    return day + Math.min(Math.ceil(off / bucketSec) * bucketSec, 86400);
 }
 
 // 台灣（交易所）時間 UTC+8、無日光節約 — 與本機時區無關，海外或

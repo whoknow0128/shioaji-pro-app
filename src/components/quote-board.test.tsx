@@ -47,6 +47,7 @@ vi.mock('../hooks/use-query', () => ({
 const fetchSnapshots = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
 const fetchKbars = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ datetime: [], Amount: [] })));
 vi.mock('../lib/shioaji', () => ({ fetchKbars, fetchSnapshots }));
+vi.mock('../lib/api', async (orig) => ({ ...(await orig<object>()), apiGet: async () => ({ connections: 1, bytes: 1, limit_bytes: 100, remaining_bytes: 99 }) })); // 流量還有
 // 重抓後以 store 裡的快照判斷是否已翻日
 // 產業標籤點了呼叫 focusSector（產業全景監聽它下鑽）
 const focusSector = vi.hoisted(() => vi.fn((..._args: unknown[]) => undefined));
@@ -327,11 +328,11 @@ describe('個股看板（成對兩行）', () => {
             expect(queryCalls.some((c) => c.key.startsWith('night-ohl:') && c.enabled)).toBe(false);
         });
 
-        it('日盤到 16:15 的匯率期貨照日盤，不補夜盤', () => {
+        it('日盤到 16:15 的匯率期貨補 17:25 起的夜盤', () => {
             display = { quote: { tick: { ...dayTick, close: '31.55', price_chg: '0.05', open: '31.5', high: '31.6', low: '31.45' } } };
             queryCalls.length = 0;
             renderTxf(undefined, { ...TXF, code: 'RHFR1', underlying_kind: 'E', reference: 31.5, limit_up: 34.65, limit_down: 28.35 });
-            expect(queryCalls.some((c) => c.key.startsWith('night-ohl:') && c.enabled)).toBe(false);
+            expect(queryCalls.filter((c) => c.enabled).map((c) => c.key)).toContain(`night-ohl:RHFR1:${wallClockToUtc('2026-10-20T17:25:00')}:open`);
         });
 
         it('K 線切到僅日盤時照日盤，不抓夜盤', () => {

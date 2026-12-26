@@ -11,6 +11,7 @@ import {
     type SeriesDataItemTypeMap,
     type UTCTimestamp,
 } from 'lightweight-charts';
+import type { CustomFeed } from './custom-compute';
 import {
     addIndicatorLineSeries,
     createPaneLevelLines,
@@ -19,6 +20,7 @@ import {
 import {
     colorWithOpacity,
     DEF_BY_TYPE,
+    indicatorShownOnTf,
     instanceLabel,
     loadInstances,
     outputStyle,
@@ -37,6 +39,7 @@ export interface IndicatorLegendItem {
     label: string; // e.g. "MA(20)"
     color: string;
     pane: number; // 0 = 主圖
+    error?: string; // 自訂指標算不出來的原因；沒有畫線
 }
 
 // 依目前儲存的指標實例把序列加到 chart 上；回傳 legend 標籤清單
@@ -46,6 +49,8 @@ export function renderIndicatorSeries(
     tfMinutes: number,
     colors: ChartColors,
     contract?: SessionContractLike & { region?: string },
+    // 自訂指標在背景計算：算好後 feed 會通知呼叫端重畫；沒給就不畫自訂指標
+    custom?: { feed: CustomFeed; dataKey: string; version: unknown },
 ): IndicatorLegendItem[] {
     const legend: IndicatorLegendItem[] = [];
     if (bars.length === 0) return legend;
@@ -61,21 +66,31 @@ export function renderIndicatorSeries(
         const def = DEF_BY_TYPE.get(inst.type);
         if (!def) continue;
         if (inst.hidden) continue;
-        if (inst.visibleTf && !inst.visibleTf.includes(tfMinutes)) continue;
+        if (!indicatorShownOnTf(inst, tfMinutes)) continue;
         const params: Record<string, number> = {};
         for (const p of def.params) {
             params[p.key] = inst.params[p.key] ?? p.def;
         }
         let out: Record<string, IndicatorPoint[]>;
         try {
-            out = def.compute(bars, params, {
-                securityType: contract?.security_type,
-                region: contract?.region,
-                supportsSessionSplit: contract
-                    ? hasNightSession(contract.security_type) && supportsSessionSplit(contract)
-                    : undefined,
-                tfMinutes,
-            });
+            if (def.customSource !== undefined) {
+                if (!custom) continue;
+                const res = custom.feed.read(inst.id, def, bars, params, custom.dataKey, custom.version);
+                if (res.error) {
+                    legend.push({ label: instanceLabel(inst), color: outputStyle(inst, def, def.outputs[0]!.key).color, pane: 0, error: res.error });
+                    continue;
+                }
+                out = res.points;
+            } else {
+                out = def.compute(bars, params, {
+                    securityType: contract?.security_type,
+                    region: contract?.region,
+                    supportsSessionSplit: contract
+                        ? hasNightSession(contract.security_type) && supportsSessionSplit(contract)
+                        : undefined,
+                    tfMinutes,
+                });
+            }
         } catch {
             continue; // 壞參數/壞自訂碼不能拖垮圖表
         }
